@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ticker-ai-aws-alpha-ladder"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "boto3[crt]>=1.41,<2",
+    "numpy>=1.23",
+    "polars>=1.30,<2",
+    "pyodbc>=5.2,<6",
+    "tzdata",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["alpha_ladder"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

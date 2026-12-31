@@ -1,0 +1,10 @@
+{
+  "rungs": [
+    { "name": "paper",   "fraction_per_position": 0.0 },
+    { "name": "probe",   "fraction_per_position": 0.05 },
+    { "name": "half",    "fraction_per_position": 0.10 },
+    { "name": "full",    "fraction_per_position": 0.20 }
+  ],
+  "promote": { "min_trades": 40, "min_mean_excess": 0.02, "min_t_stat": 1.5 },
+  "demote":  { "max_drawdown": -0.25 }
+}

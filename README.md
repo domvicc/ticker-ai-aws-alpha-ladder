@@ -1,0 +1,206 @@
+# ticker-ai-aws-alpha-ladder
+
+**Uncrowded earnings shock. Long only.** When a stock gaps up at least 13% on a large earnings beat and heavy volume, buy the
+next open, unless short sellers are already crowded in it. Drop it after 5 sessions if it is down, otherwise hold for 59.
+
+The idea: the market is slow to finish repricing a real surprise. Heavy short interest is used only as a warning to stay out.
+
+**Status: paper only.** Version 3 was chosen on 2026-12-30 after seeing all the data, so no period is a clean test of it. The
+rule before it, version 2, was strong in 2018–2025 and failed its sealed 2026 test.
+
+## The rule
+
+| Step | Condition |
+|---|---|
+| Earnings | Reported EPS beat the estimate by ≥ 20% |
+| Reaction day | Opens ≥ 13% above the prior close, volume ≥ 5 times its 20-day average |
+| Short interest | Days to cover < 5, using a figure at least 14 days old. Skip the stock if there is none |
+| Liquidity | Close ≥ $4, average ≥ $2M traded per day |
+| Buy | The next session's open |
+| Early check | If the 5th session closes below the buy price, sell at the next open |
+| Sell | Otherwise, the close of the 59th session |
+| Size | 20% of equity each. With more than five positions, they share 100% equally. Spare cash goes in SPY |
+
+`config/strategy.json` holds these values. `config/strategy_v2.json` keeps the previous rule: gap ≥ 10%, close ≥ $5, ≥ $5M
+traded per day, 60 sessions and no early check.
+
+## Evidence for version 3
+
+Measured as in the version 2 tables below, on prices to 2026-12-29. Portfolio figures are after 0.25% per side.
+
+| Period | Trades | Excess per trade | t | Annual return | Max drawdown | SPY return |
+|---|---:|---:|---:|---:|---:|---:|
+| 2018–2021 | 87 | +10.8% | 3.0 | +65% | −32% | +17% |
+| 2022–2025 | 207 | +7.0% | 3.1 | +41% | −44% | +11% |
+| 2026 to 29 December | 52 | +0.3% | −0.5 | +53% | −26% | +9% |
+
+- **These figures are flattered.** The settings were picked from the same years they are measured on.
+- **The early check depends on resizing.** Its gain comes from moving money into the remaining positions, which the backtest
+  does every session at no cost.
+- The largest fall over the whole period was 53%, and 41% of trades made money.
+
+## Evidence for version 2
+
+Excess return is against the average liquid stock over the same 60 sessions, before costs. The t value is by month.
+
+| Period | Trades | Excess per trade | t | Same setup, days to cover ≥ 5 |
+|---|---:|---:|---:|---:|
+| 2018–2021 | 114 | +9.4% | 2.8 | +0.3% |
+| 2022–2025 | 223 | +4.7% | 2.7 | −1.3% |
+| **2026, sealed test** | **53** | **−3.7%** | **−0.9** (by trade) | −0.8% |
+
+Ten more 2026 trades were still open on 2026-12-22, at +17.5% excess so far. With them, 2026 is about zero.
+
+Portfolio with no borrowing, after 0.25% per side:
+
+| Period | Annual return | Max drawdown | SPY return | SPY drawdown |
+|---|---:|---:|---:|---:|
+| 2018–2021 | +51% | −33% | +17% | −34% |
+| 2022–2025 | +22% | −51% | +11% | −25% |
+| 2018–2025 | +36% | −51% | +14% | −34% |
+| 2026 to 22 December | +11% | −30% | +8% | −12% |
+
+- **2020 did much of the work**, at +146%. Without it, the other seven years average about 24% a year, against 13% for SPY.
+- **Borrowing made it worse.** At up to 2 times equity the 2018–2025 return was 46% a year, with a 77% drawdown.
+- All 13 one-at-a-time changes to the gap, beat, volume, short interest, holding period and liquidity settings beat the average
+  stock in both earlier periods.
+- The volume filter came from 2005–2017, where trades that passed it averaged about +3% excess. The short interest filter was
+  found in 2018–2025, so those years flatter it, and it did not help in 2026.
+- **The 2026 test is spent.** Any change to the rule now needs new data, which means forward trades.
+
+### Tested and rejected
+
+| Idea | Result |
+|---|---|
+| Buying one-year-high breakouts, up 10% on 3 times volume | Trailed the average stock by 5% to 8% over 60 sessions |
+| Short squeeze: buying earnings shocks with high short interest | No edge. Short sellers were usually right |
+| Holding big winners overnight to sell into the next open | About zero, and negative after 2021 |
+| Buying one-day falls of 10% or more | Inconsistent, and about zero after costs since 2022 |
+| Insider buying after a 30% fall | Only +2% to +4% better than other fallen stocks |
+| Buying only when SPY is above its 200-day average | Lower return, no better drawdown |
+| Shorting stocks after a 50% spike | Not used. This project is long only |
+
+## What can break it
+
+1. **It may already be gone.** 2026 is the most recent evidence and the only clean test, and it failed.
+2. **Drawdown.** Half the account was lost at one point without any borrowing. Single trades have lost more than 60%.
+3. **Missing stocks.** Few delisted stocks have prices in the lake. That flatters any strategy that buys, most of all in the
+   early years.
+4. **Rebalancing.** The backtest resets every position to equal weight each session at no cost. Real results will differ.
+   `daily` does not resize positions that are already open.
+
+## Strength of a signal
+
+Each signal of the rule gets three readings, for a future buy program to use. **The rule ignores them.** They use nothing
+from the event day onward.
+
+| Reading | Meaning |
+|---|---|
+| `volatility` | Average daily range over 14 sessions, as a share of price |
+| `lookalike` | Share of the 50 most similar earlier signals that went on to beat SPY by 30% or more |
+| `strength` | Where `lookalike` ranks among the rule's last 40 signals, from 0 (weak) to 1 (strong) |
+
+Similar means close on 12 measures: volatility, 20-session and 12-month momentum, distance from the 200-day average and the
+one-year high, RSI, ADX, volume trend, money flow, beta to SPY, days to cover and average dollar volume. Earlier signals come
+from looser limits than the rule (`config/strength.json`), and count only once their holding period has ended.
+
+Results for 2020 to 29 December 2026, with each signal rated as it would have been on its own date:
+
+| Strength | Trades | Average above SPY | Beat SPY by 30% | Trailed SPY by 15% |
+|---|---:|---:|---:|---:|
+| Weak, below 1/3 | 98 | +1.1% | 8% | 11% |
+| Middle | 92 | +0.3% | 12% | 18% |
+| Strong, 2/3 and above | 112 | +11.4% | 16% | 12% |
+
+- **Do not use it to skip trades.** Skipping weak signals changed the annual return from 41% to 32% in 2022–2025 and from 53%
+  to 60% in 2026. That is about what skipping at random does.
+- **It is not proven.** These years were already seen, many scores were tried, and the median trade loses in every group.
+- Using it to size positions has not been tested.
+
+`alpha_ladder.strength.rate(library, strategy, settings)` returns the readings of every signal.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m research.strength_test   # reproduce these figures
+```
+
+## Size ladder
+
+`config/ladder.json` sets the size per position from forward results: paper, 5%, 10%, then 20%. The gates are proposals.
+
+- **Up one rung:** 40 closed trades that beat SPY by an average of ≥ 2%, with t ≥ 1.5.
+- **Down one rung:** a 25% drawdown.
+
+## Setup and use
+
+Requires Python 3.10 or later, ODBC Driver 18 for SQL Server and the `dgai-ticker-ai` AWS profile.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e C:\appdev\ticker-ai-calcs   # indicators for the strength readings
+.\.venv\Scripts\python.exe -B -m pytest      # no connection needed
+aws login --profile dgai-ticker-ai
+.\run.cmd extract                            # Synapse to data/, and the library of past signals
+.\run.cmd backtest                           # all periods and cost scenarios
+.\run.cmd scan --equity 10000                # the rule's whole current portfolio, at 5% per stock
+.\run.cmd daily --equity 10000               # next buys and sells, and update the forward log
+```
+
+### Forward log
+
+Run `daily` once each trading evening, after prices have updated and before 9:28 AM ET. It places no orders.
+
+- `forward_log/trades.csv` holds one row per new signal, from the first run onward. It is the only copy, so keep it.
+- Each row compares the stock with SPY from the same open to the same close. Closed rows never change.
+- `missed` means the signal was first seen after the opening order deadline. It does not count towards the target.
+- Prices are official opens and closes, not Alpaca fills.
+- `volatility`, `lookalike` and `strength` are filled in once and never change. If they cannot be worked out, `daily` prints a
+  warning, still shows its buys and sells, and tries again on the next run.
+- After a gap of two weeks or more without `daily`, run `extract` to complete the library of past signals.
+- Positions are 5% by default. New ones shrink when needed so that the total stays within 100%.
+
+| File | Purpose |
+|---|---|
+| `sql/signals.sql` | Finds earnings shocks and the 60 sessions after each |
+| `sql/benchmark.sql` | Daily SPY returns |
+| `sql/history.sql` | Daily bars before each event, for the strength readings |
+| `config/strategy_v2.json` | The previous rule, for comparison |
+| `alpha_ladder/strategy.py` | Rule, position size and trade plan |
+| `alpha_ladder/backtest.py` | Portfolio simulation and report |
+| `alpha_ladder/strength.py` | Strength of a signal, from data before the event |
+| `alpha_ladder/ladder.py` | Size changes from forward results |
+| `alpha_ladder/forward.py` | Forward log against SPY |
+| `alpha_ladder/broker.py` | Execution interface, **not implemented**. It has no way to open a short |
+| `research/holdout_2026_trades.csv` | Every 2026 trade |
+
+## Tuning page
+
+`research/tuner/tuner.html` shows how the rule would have done with other settings: entry limits, holding period, stop loss,
+take profit, trailing stop, position sizing, costs and dates. Open it in a browser. It works offline and changes nothing live.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m research.tuner.build --refresh   # query Synapse, then rebuild the page
+.\.venv\Scripts\python.exe -B -m research.tuner.build             # rebuild from the last query
+```
+
+- The page holds about 12,400 signals, from looser limits than the rule: gap ≥ 4%, volume ≥ 2 times, beat ≥ 0%, close ≥ $2,
+  ≥ $1M traded per day, and up to 120 sessions of prices.
+- On loading, it checks that the frozen rule gives the same results as `alpha_ladder/backtest.py`, and warns if not.
+- When one day reaches both the stop and the target, it assumes the stop came first. A gap past a stop sells at the open.
+- "Frozen rule" on the page means `config/strategy.json` when the page was built. Links list only the settings that differ from
+  it, so a link made before a rebuild can mean something else afterwards.
+- Git ignores the page, because it contains the price data. All periods have been seen, so a better setting found here still
+  needs forward trades.
+
+## Alpaca notes
+
+From [Alpaca's order documentation](https://docs.alpaca.markets/us/docs/orders-at-alpaca), read on 2026-12-26:
+
+- Market-on-open orders must arrive before 9:28 AM ET, and market-on-close orders before 3:50 PM ET.
+- Neither accepts fractional shares, so small accounts must round to whole shares.
+- The page marks both order types "contact the sales team". Confirm they are enabled on the account.
+
+## Still to build
+
+1. Real Alpaca fill prices in the forward log.
+2. An Alpaca paper adapter for `broker.py`.

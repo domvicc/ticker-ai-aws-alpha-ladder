@@ -1,0 +1,32 @@
+{
+  "name": "uncrowded_earnings_shock",
+  "version": "3.0.0",
+  "direction": "long",
+  "frozen_on": "2026-12-30",
+  "signal": {
+    "min_surprise_percent": 20.0,
+    "min_open_gap": 0.13,
+    "min_relative_volume": 5.0,
+    "max_days_to_cover": 5.0,
+    "min_close": 4.0,
+    "min_average_dollar_volume": 2000000
+  },
+  "exit": {
+    "hold_sessions": 59,
+    "early_check": { "after_sessions": 5, "min_gain": 0.0 }
+  },
+  "sizing": {
+    "fraction_per_position": 0.20,
+    "max_gross_exposure": 1.0,
+    "idle_symbol": "SPY"
+  },
+  "costs": {
+    "base": { "cost_per_side": 0.0025, "margin_rate": 0.0675 },
+    "hard": { "cost_per_side": 0.0075, "margin_rate": 0.0675 }
+  },
+  "periods": {
+    "2018-2021": { "start": "2018-01-16", "end": "2022-01-01" },
+    "2022-2025": { "start": "2022-01-01", "end": "2026-01-01" },
+    "holdout 2026": { "start": "2026-01-01", "end": "2027-01-01" }
+  }
+}

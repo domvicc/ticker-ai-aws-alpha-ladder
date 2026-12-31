@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "neighbors": 50,
+  "strong_excess": 0.30,
+  "recent_signals": 40,
+  "history_days": 420,
+  "reference": {
+    "min_surprise_percent": 10.0,
+    "min_open_gap": 0.07,
+    "min_relative_volume": 3.0,
+    "max_days_to_cover": 5.0,
+    "min_close": 4.0,
+    "min_average_dollar_volume": 2000000
+  }
+}

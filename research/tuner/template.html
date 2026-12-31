@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Earnings shock tuner</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+  --line: rgba(11,11,11,.10); --yours: #257de0; --pinned: #f47230; --index: #8a8a8a;
+  --p1: #00b894; --p2: #f2a600; --p3: #ee7fac; --bad: #dc3c3d; --wash: rgba(37,125,224,.09);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --line: rgba(255,255,255,.10); --yours: #338ced; --pinned: #e76624; --index: #8f8f8f;
+    --p1: #00a888; --p2: #d28e05; --p3: #e24d8b; --wash: rgba(51,140,237,.16);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+h1 { font-size: 18px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 4px; }
+.sub { color: var(--ink-2); margin: 0 0 12px; max-width: 80ch; }
+header .sub { margin: 0; flex: 1 1 260px; }
+button, select, input { font: inherit; color: inherit; }
+button, select, input[type=number], input[type=date] { background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 8px; }
+button { cursor: pointer; }
+button:hover { background: var(--wash); }
+:focus-visible { outline: 2px solid var(--yours); outline-offset: 1px; }
+.layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); align-items: start; }
+aside { position: sticky; top: 0; max-height: 100vh; overflow-y: auto; padding: 12px 20px 32px; border-right: 1px solid var(--line); background: var(--surface); }
+main { padding: 16px 20px 48px; display: grid; gap: 16px; min-width: 0; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
+fieldset { border: 0; padding: 0; margin: 0 0 20px; min-width: 0; }
+legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: 0 10px; align-items: center; padding: 5px 0; }
+.row label { display: flex; gap: 6px; align-items: center; }
+.row input[type=range] { grid-column: 1 / -1; width: 100%; margin: 2px 0 0; accent-color: var(--yours); }
+.row .num { display: flex; align-items: center; gap: 4px; justify-content: flex-end; color: var(--ink-2); }
+.row .num input { width: 78px; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.row select { width: 100%; }
+.row.choice { grid-template-columns: 1fr; gap: 3px; }
+.row .was { grid-column: 1 / -1; color: var(--ink-2); font-size: 12px; }
+.row.changed label { font-weight: 600; }
+.row.off input[type=range] { opacity: .35; }
+.period { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-bottom: 10px; }
+.period b { grid-column: 1 / -1; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.period input { width: 100%; min-width: 0; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 7px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { font-weight: 500; color: var(--ink-2); vertical-align: bottom; white-space: normal; }
+caption { caption-side: bottom; text-align: left; color: var(--ink-2); padding-top: 8px; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+td small { display: block; color: var(--ink-2); font-size: 12px; }
+th button { border: 0; background: none; padding: 0; color: inherit; }
+.key { display: inline-block; width: 14px; height: 0; border-top: 3px solid; border-radius: 2px; flex: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 0 0 10px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+.notice { padding: 8px 12px; border-left: 3px solid var(--p2); background: var(--surface); }
+.notice.bad { border-color: var(--bad); }
+.notice:empty, [hidden] { display: none !important; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.plot { position: relative; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 10px; font-size: 13px; white-space: nowrap; z-index: 2; }
+.tip div { display: flex; align-items: center; gap: 6px; }
+.tip b { font-variant-numeric: tabular-nums; }
+.tip span { color: var(--ink-2); }
+details summary { cursor: pointer; color: var(--ink-2); margin-top: 10px; }
+.tall { max-height: 420px; overflow: auto; }
+.tall th { position: sticky; top: 0; background: var(--surface); }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  aside { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Earnings shock tuner</h1>
+  <p class="sub" id="status">Loading prices…</p>
+  <button id="pin" title="Use the current settings as the line and figures to compare with">Compare with these settings</button>
+  <button id="copy">Copy link to these settings</button>
+  <button id="reset">Reset to the frozen rule</button>
+</header>
+<div class="layout">
+  <aside id="controls" aria-label="Settings"></aside>
+  <main>
+    <div class="notice bad" id="problem" role="alert"></div>
+    <div class="notice" id="note" role="status"></div>
+    <section>
+      <h2>Results by period</h2>
+      <p class="sub" id="results-note"></p>
+      <div class="scroll"><table id="results"></table></div>
+    </section>
+    <section>
+      <h2>Account value</h2>
+      <p class="sub">After trading costs. Each step up the scale is a multiple, so equal heights are equal percentage gains.</p>
+      <div class="legend" id="curve-legend"></div>
+      <div class="plot" id="curve"></div>
+      <h2 style="margin-top:16px">Fall from the previous high</h2>
+      <div class="plot" id="falls"></div>
+    </section>
+    <section>
+      <h2>What if one setting were different?</h2>
+      <p class="sub">All other settings stay as they are on the left. A setting you can trust gives similar results on either side of it, in every period. A lone spike is usually luck.</p>
+      <div class="tools">
+        <label>Setting <select id="sweep-key"></select></label>
+        <label>Show <select id="sweep-metric"></select></label>
+      </div>
+      <div class="legend" id="sweep-legend"></div>
+      <div class="plot" id="sweep"></div>
+      <details><summary>Show as a table</summary><div class="scroll"><table id="sweep-table"></table></div></details>
+    </section>
+    <div class="two">
+      <section><h2>By year</h2><p class="sub">Trades count in the year of their signal.</p><div class="scroll"><table id="years"></table></div></section>
+      <section><h2>How trades ended</h2><p class="sub">Completed trades in all periods, before costs.</p><div class="scroll"><table id="reasons"></table></div></section>
+    </div>
+    <section>
+      <h2>Trades</h2>
+      <div class="tools"><span id="trade-count"></span><button id="csv">Download as CSV</button></div>
+      <div class="scroll tall"><table id="trades"></table></div>
+    </section>
+  </main>
+</div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const D = JSON.parse($("data").textContent);
+$("data").remove();
+
+// ---------- Settings ----------
+const cfg = D.config, F = D.floors, CHECK = cfg.exit.early_check, off = null;
+const pct = (v, d = 1) => v == null || !isFinite(v) ? "–" : (v < 0 ? "−" : "") + Math.abs(v * 100).toFixed(d) + "%";
+const signed = (v, d = 1) => v == null || !isFinite(v) ? "–" : (v >= 0 ? "+" : "") + pct(v, d);
+const num = (v, d = 1) => v == null || !isFinite(v) ? "–" : (v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+
+// k: name, u: unit, r: [min, max, step], s: values to try in the sweep chart [from, to, step], opt: can be switched off
+const GROUPS = [
+  ["Which stocks to buy", [
+    { k: "gapMin", t: "Opening gap, at least", u: "%", r: [F.min_open_gap * 100, 50, 0.5], s: [4, 20, 1], v: cfg.signal.min_open_gap * 100 },
+    { k: "gapMax", t: "Opening gap, at most", u: "%", r: [5, 200, 1], s: [10, 60, 5], opt: 40 },
+    { k: "beatMin", t: "Earnings beat, at least", u: "%", r: [F.min_surprise_percent, 200, 1], s: [0, 60, 5], v: cfg.signal.min_surprise_percent },
+    { k: "beatMax", t: "Earnings beat, at most", u: "%", r: [5, 1000, 5], s: [25, 300, 25], opt: 200 },
+    { k: "volMin", t: "Volume against 20-day average, at least", u: "×", r: [F.min_relative_volume, 30, 0.5], s: [2, 10, 0.5], v: cfg.signal.min_relative_volume },
+    { k: "volMax", t: "Volume against 20-day average, at most", u: "×", r: [3, 100, 1], s: [6, 40, 2], opt: 20 },
+    { k: "coverMax", t: "Days to cover, below", u: "days", r: [0.5, 30, 0.5], s: [1, 15, 1], opt: 5, v: cfg.signal.max_days_to_cover },
+    { k: "coverMin", t: "Days to cover, at least", u: "days", r: [0, 30, 0.5], s: [0, 5, 0.5], opt: 1 },
+    { k: "missing", t: "Stocks with no short interest on file", c: [["skip", "Skip"], ["buy", "Allow"]], v: "skip" },
+    { k: "priceMin", t: "Share price, at least", u: "$", r: [F.min_close, 500, 1], s: [2, 50, 4], v: cfg.signal.min_close },
+    { k: "priceMax", t: "Share price, at most", u: "$", r: [5, 2000, 5], s: [20, 300, 20], opt: 100 },
+    { k: "moneyMin", t: "Traded per day, at least", u: "$M", r: [F.min_average_dollar_volume / 1e6, 500, 1], s: [1, 61, 5], v: cfg.signal.min_average_dollar_volume / 1e6 },
+    { k: "moneyMax", t: "Traded per day, at most", u: "$M", r: [2, 5000, 1], s: [20, 500, 40], opt: 100 },
+  ]],
+  ["When to buy and sell", [
+    { k: "wait", t: "Extra sessions to wait before buying", u: "", r: [0, 20, 1], s: [0, 10, 1], v: 0 },
+    { k: "hold", t: "Longest hold", u: "sessions", r: [1, F.max_hold, 1], s: [5, 120, 5], v: cfg.exit.hold_sessions },
+    { k: "stop", t: "Stop loss, below the buy price", u: "%", r: [1, 90, 1], s: [5, 50, 5], opt: 15 },
+    { k: "target", t: "Take profit, above the buy price", u: "%", r: [1, 500, 1], s: [10, 150, 10], opt: 30 },
+    { k: "trail", t: "Trailing stop, below the highest price", u: "%", r: [1, 90, 1], s: [5, 50, 5], opt: 20 },
+    { k: "trailFrom", t: "Start trailing after a gain of", u: "%", r: [0, 200, 1], s: [0, 50, 5], v: 0 },
+    { k: "early", t: "Early check: sell a weak trade after", u: "sessions", r: [1, 119, 1], s: [5, 50, 5], opt: 10, v: CHECK?.after_sessions },
+    { k: "earlyGain", t: "Early check: weak means a gain below", u: "%", r: [-50, 100, 1], s: [-20, 20, 5], v: (CHECK?.min_gain ?? 0) * 100 },
+    { k: "fill", t: "How stops and targets work", c: [
+      ["touch", "Sell during the day, at that price"],
+      ["next", "Check at close, sell at next open"],
+      ["close", "Check at close, sell at that close"]], v: CHECK ? "next" : "touch" },
+  ]],
+  ["Portfolio", [
+    { k: "size", t: "Size of each position", u: "%", r: [1, 100, 1], s: [5, 50, 5], v: cfg.sizing.fraction_per_position * 100 },
+    { k: "gross", t: "Most invested at once (over 100% borrows)", u: "%", r: [10, 400, 5], s: [50, 200, 25], v: cfg.sizing.max_gross_exposure * 100 },
+    { k: "most", t: "Most positions at once", u: "", r: [1, 100, 1], s: [2, 30, 2], opt: 10 },
+    { k: "prefer", t: "When full, prefer the", c: [["gap", "Largest gap"], ["surprise", "Largest beat"], ["volume", "Heaviest volume"], ["cover", "Fewest days to cover"]], v: "gap" },
+    { k: "cost", t: "Cost of each buy or sell", u: "%", r: [0, 3, 0.05], s: [0, 1.5, 0.125], v: cfg.costs.base.cost_per_side * 100 },
+    { k: "interest", t: "Yearly interest on borrowing", u: "%", r: [0, 20, 0.25], s: [0, 15, 1.25], v: cfg.costs.base.margin_rate * 100 },
+    { k: "idle", t: "Spare money", c: [["spy", "In SPY"], ["cash", "In cash, earning nothing"]], v: "spy" },
+    { k: "start", t: "Starting amount", u: "$", r: [100, 10000000, 100], v: 10000, noSlider: 1 },
+  ]],
+  ["Compare each trade with", [
+    { k: "versus", t: "Over the same days", c: [["stock", "The average liquid stock"], ["spy", "SPY"]], v: "stock" },
+  ]],
+];
+const PARAMS = GROUPS.flatMap(g => g[1]);
+const dayBefore = d => new Date(Date.parse(d + "T00:00Z") - 864e5).toISOString().slice(0, 10);
+const FROZEN = Object.fromEntries(PARAMS.map(p => [p.k, p.v === undefined ? off : p.v]));
+Object.values(cfg.periods).forEach((p, i) => { FROZEN["from" + i] = p.start; FROZEN["to" + i] = dayBefore(p.end); });
+const PERIODS = Object.keys(cfg.periods).map((_, i) => i), HUES = ["--p1", "--p2", "--p3"];
+let now = { ...FROZEN }, pinned = { ...FROZEN };
+
+function sane(p) {
+  for (const q of PARAMS) {
+    if (q.c) { if (!q.c.some(c => c[0] === p[q.k])) p[q.k] = FROZEN[q.k]; continue; }
+    if (p[q.k] === off && q.opt) continue;
+    if (!Number.isFinite(p[q.k])) p[q.k] = FROZEN[q.k];
+    if (p[q.k] !== off) {
+      p[q.k] = Math.min(q.r[1], Math.max(q.r[0], p[q.k]));
+      if (q.r[2] === 1 && ["wait", "hold", "early", "most"].includes(q.k)) p[q.k] = Math.round(p[q.k]);
+    }
+  }
+  p.hold = Math.min(p.hold, F.max_hold - p.wait);   // prices stop at session 120
+  for (const i of PERIODS) for (const k of ["from" + i, "to" + i]) if (!/^\d{4}-\d\d-\d\d$/.test(p[k] || "")) p[k] = FROZEN[k];
+  return p;
+}
+const toHash = p => Object.keys(FROZEN).filter(k => p[k] !== FROZEN[k]).map(k => k + "=" + (p[k] === off ? "off" : p[k])).join("&");
+function fromHash(text) {
+  const p = { ...FROZEN };
+  for (const [k, v] of new URLSearchParams(text)) {
+    if (!(k in FROZEN)) continue;
+    const q = PARAMS.find(x => x.k === k);
+    p[k] = !q || q.c ? v : v === "off" ? off : Number(v);
+  }
+  return sane(p);
+}
+
+// ---------- Prices ----------
+const S = D.signals, COUNT = S.symbol.length, LEN = D.lengths, OFFSET = new Int32Array(COUNT + 1);
+for (let i = 0; i < COUNT; i++) OFFSET[i + 1] = OFFSET[i] + LEN[i];
+let DAY, O, H, L, C;
+const MARKET = {};
+async function unpack(text) {
+  const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Int32Array(await new Response(stream).arrayBuffer());
+}
+async function load() {
+  const [day, o, h, l, c] = await Promise.all(["day", "o", "h", "l", "c"].map(n => unpack(D.planes[n])));
+  D.planes = null;
+  DAY = day;                                           // stored as steps from the row before
+  for (let j = 1; j < DAY.length; j++) DAY[j] += DAY[j - 1];
+  [O, H, L, C] = [0, 0, 0, 0].map(() => new Float64Array(day.length));
+  for (let i = 0; i < COUNT; i++) for (let j = OFFSET[i], close = 0; j < OFFSET[i + 1]; j++) {
+    close += c[j];
+    C[j] = Math.exp(close / D.scale); O[j] = Math.exp((close + o[j]) / D.scale);
+    H[j] = Math.exp((close + h[j]) / D.scale); L[j] = Math.exp((close + l[j]) / D.scale);
+  }
+  for (const [name, all, inDay] of [["spy", "spy_return", "spy_open_to_close"], ["stock", "stock_return", "stock_open_to_close"]]) {
+    const close = new Float64Array(D.days.length), open = new Float64Array(D.days.length);
+    let level = 1;
+    D.days.forEach((_, i) => { level *= 1 + (D.market[all][i] || 0); close[i] = level; open[i] = level / (1 + (D.market[inDay][i] || 0)); });
+    MARKET[name] = { close, open };
+  }
+}
+
+// ---------- Simulation (the portfolio part mirrors alpha_ladder/backtest.py) ----------
+const at = (v, scale = 100) => v === off ? off : v / scale;
+function chosen(p) {
+  const list = [], lo = (x, v) => v === off || x >= v, hi = (x, v) => v === off || x <= v;
+  const g0 = at(p.gapMin), g1 = at(p.gapMax), m0 = p.moneyMin * 1e6, m1 = p.moneyMax === off ? off : p.moneyMax * 1e6;
+  for (let i = 0; i < COUNT; i++) {
+    const cover = S.cover[i];
+    if (S.gap[i] >= g0 && hi(S.gap[i], g1) && S.surprise[i] >= p.beatMin && hi(S.surprise[i], p.beatMax)
+      && S.volume[i] >= p.volMin && hi(S.volume[i], p.volMax) && S.close[i] >= p.priceMin && hi(S.close[i], p.priceMax)
+      && S.dollars[i] >= m0 && hi(S.dollars[i], m1)
+      && (cover === null ? p.missing === "buy" : (p.coverMax === off || cover < p.coverMax) && lo(cover, p.coverMin))) list.push(i);
+  }
+  return list;
+}
+
+function follow(i, p) {
+  const first = OFFSET[i] + p.wait, end = OFFSET[i + 1], last = first + p.hold - 1;
+  if (first >= end) return null;                       // not bought yet
+  const buy = O[first], stop = at(p.stop), target = at(p.target), trail = at(p.trail), from = at(p.trailFrom);
+  const goal = target === off ? Infinity : buy * (1 + target), floor = stop === off ? 0 : buy * (1 - stop);
+  const check = p.early === off ? -1 : first + p.early - 1, weak = buy * (1 + at(p.earlyGain));
+  const t = { i, first, buy, full: last < end, exit: -1, price: 0, why: "", atOpen: false };
+  const done = (j, price, why, atOpen = false) => { t.exit = j; t.price = price; t.why = why; t.atOpen = atOpen; return t; };
+  let peak = buy;
+  for (let j = first; j <= last && j < end; j++) {
+    let why = "";
+    if (p.fill === "touch") {
+      // Yesterday's high sets the trailing level. If one day reaches both the stop and the target, the stop counts.
+      const lift = trail !== off && peak >= buy * (1 + from) ? peak * (1 - trail) : 0, level = Math.max(floor, lift);
+      const name = lift > floor ? "Trailing stop" : "Stop loss";
+      if (j > first && O[j] <= level) return done(j, O[j], name, true);
+      if (j > first && O[j] >= goal) return done(j, O[j], "Take profit", true);
+      if (L[j] <= level) return done(j, level, name);
+      if (H[j] >= goal) return done(j, goal, "Take profit");
+      peak = Math.max(peak, H[j]);
+    } else {
+      peak = Math.max(peak, C[j]);
+      if (stop !== off && C[j] <= floor) why = "Stop loss";
+      else if (C[j] >= goal) why = "Take profit";
+      else if (trail !== off && peak >= buy * (1 + from) && C[j] <= peak * (1 - trail)) why = "Trailing stop";
+    }
+    if (j === last) return done(j, C[j], why && p.fill === "close" ? why : "Longest hold");
+    if (!why && j === check && C[j] < weak) why = "Early check";
+    if (why) {
+      if (p.fill !== "next") return done(j, C[j], why);
+      return j + 1 < end ? done(j + 1, O[j + 1], why, true) : t;
+    }
+  }
+  return t;                                            // still open, or prices stopped
+}
+
+function admit(trades, p) {
+  if (p.most === off) return trades;
+  const value = { gap: i => -S.gap[i], surprise: i => -S.surprise[i], volume: i => -S.volume[i], cover: i => S.cover[i] ?? Infinity }[p.prefer];
+  const order = [...trades].sort((a, b) => DAY[a.first] - DAY[b.first] || value(a.i) - value(b.i) || a.i - b.i);
+  let held = [];
+  const kept = new Set();
+  for (const t of order) {
+    const day = DAY[t.first];
+    held = held.filter(d => d >= day);                 // money from a sale is free the next session
+    if (held.length < p.most) { kept.add(t); held.push(DAY[t.exit < 0 ? Math.min(OFFSET[t.i + 1], t.first + p.hold) - 1 : t.exit]); }
+  }
+  return trades.filter(t => kept.has(t));
+}
+
+function simulate(p) {
+  const matched = chosen(p), found = matched.map(i => follow(i, p)).filter(Boolean), trades = admit(found, p);
+  const n = D.days.length, count = new Int32Array(n), total = new Float64Array(n), sides = new Int32Array(n);
+  const market = MARKET[p.versus];
+  for (const t of trades) {
+    const stop = t.exit < 0 ? Math.min(OFFSET[t.i + 1], t.first + p.hold) - 1 : t.exit;
+    for (let j = t.first, before = t.buy; j <= stop; j++) {
+      const price = j === t.exit ? t.price : C[j], d = DAY[j];
+      if (d >= 0) { count[d]++; total[d] += price / before - 1; sides[d] += (j === t.first) + (j === t.exit); }
+      before = price;
+    }
+    t.date = S.date[t.i];
+    // Only trades with the whole holding period on record count, so an early exit cannot change which trades are averaged.
+    t.complete = t.full && t.exit >= 0;
+    const a = DAY[t.first], b = DAY[stop];             // unfinished trades are valued at their last close
+    t.result = (t.exit < 0 ? C[stop] : t.price) / t.buy - 1;
+    t.excess = a < 0 || b < 0 ? NaN : t.result - ((t.atOpen ? market.open : market.close)[b] / market.open[a] - 1);
+  }
+  const size = p.size / 100, gross = p.gross / 100, cost = p.cost / 100, interest = p.interest / 100, daily = new Float64Array(n);
+  for (let d = 0; d < n; d++) {
+    const w = count[d] ? Math.min(size, gross / count[d]) : 0, used = w * count[d], idle = p.idle === "spy" ? D.market.spy_return[d] || 0 : 0;
+    daily[d] = Math.max(-1, w * (total[d] - cost * sides[d]) + Math.max(1 - used, 0) * idle - Math.max(used - 1, 0) * interest / 252);
+  }
+  return { trades, daily, passed: found.length - trades.length, waiting: matched.length - found.length };
+}
+
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
+function tValue(a) {
+  if (a.length < 2) return NaN;
+  const m = mean(a), sd = Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1));
+  return sd > 0 ? m / (sd / Math.sqrt(a.length)) : NaN;
+}
+function growth(daily, a, b) {
+  let level = 1, peak = 1, fall = 0;
+  for (let d = a; d < b; d++) { level *= 1 + daily[d]; peak = Math.max(peak, level); fall = Math.min(fall, level / peak - 1); }
+  return { total: level - 1, annual: b > a ? level ** (252 / (b - a)) - 1 : NaN, fall: b > a ? fall : NaN };
+}
+const span = (from, to) => { let a = D.days.findIndex(d => d >= from); if (a < 0) a = D.days.length; let b = a; while (b < D.days.length && D.days[b] <= to) b++; return [a, b]; };
+const SPY = Float64Array.from(D.market.spy_return, x => x || 0);
+function measure(run, from, to) {
+  const inside = run.trades.filter(t => t.date >= from && t.date <= to), done = inside.filter(t => t.complete), months = {};
+  const sure = done.filter(t => !Number.isNaN(t.excess));
+  for (const t of sure) (months[t.date.slice(0, 7)] ??= []).push(t.excess);
+  const [a, b] = span(from, to), ours = growth(run.daily, a, b), spy = growth(SPY, a, b);
+  return {
+    trades: done.length, unfinished: inside.length - done.length, wins: done.length ? done.filter(t => t.result > 0).length / done.length : NaN,
+    result: mean(done.map(t => t.result)), excess: mean(sure.map(t => t.excess)), t: tValue(Object.values(months).map(mean)),
+    worst: done.length ? done.reduce((m, t) => Math.min(m, t.result), Infinity) : NaN,
+    total: ours.total, annual: ours.annual, fall: ours.fall, spyTotal: spy.total, spyAnnual: spy.annual, spyFall: spy.fall,
+  };
+}
+
+// The frozen rule must give the same answers here as in Python.
+function selfCheck() {
+  const wrong = [], periods = Object.values(cfg.periods), names = Object.keys(cfg.periods);
+  for (const row of D.expected) {
+    const c = cfg.costs[row.costs], run = simulate({ ...FROZEN, cost: c.cost_per_side * 100, interest: c.margin_rate * 100 });
+    const p = periods[names.indexOf(row.period)], m = measure(run, p.start, dayBefore(p.end));
+    const pairs = [[m.trades, row.completed_trades, 0], [m.result, row.mean_trade, 5e-4], [m.annual, row.annual, 2e-3], [m.fall, row.max_drawdown, 2e-3]];
+    if (pairs.some(([x, y, room]) => y !== null && !(Math.abs(x - y) <= room))) wrong.push(`${row.period} (${row.costs} costs)`);
+  }
+  return wrong;
+}
+
+// ---------- Page helpers ----------
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kids.filter(x => x != null));
+  return e;
+}
+const key = hue => el("i", { className: "key", style: `border-color:var(${hue})` });
+function fill(table, head, rows) {
+  table.replaceChildren(el("thead", {}, el("tr", {}, ...head.map(h => el("th", { scope: "col" }, h)))),
+    el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map(c => el("td", {}, ...(Array.isArray(c) ? [c[0], el("small", {}, c[1])] : [c])))))));
+}
+const svgEl = (tag, attrs, text) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+};
+function niceTicks(lo, hi, want = 5) {
+  const raw = (hi - lo) / want || 1, power = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(m => m * power).find(s => s >= raw);
+  const out = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-6; v += step) out.push(Math.abs(v) < step / 1e6 ? 0 : v);
+  return out;
+}
+function logTicks(lo, hi) {
+  for (const steps of [[1, 2, 5], [1, 3], [1]]) {
+    const out = [];
+    for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of steps) { const v = m * 10 ** e; if (v >= lo && v <= hi) out.push(v); }
+    if (out.length <= 8 && out.length > 1) return out;
+  }
+  return [lo, hi];
+}
+
+// One line chart. series: {name, hue, y[]}; x positions are evenly spaced unless xs is given.
+function lines(box, { series, xs, height, ticksY, y, formatY, ticksX, titles, mark, zero, label }) {
+  const width = Math.max(320, box.clientWidth), m = { l: 62, r: 16, t: 14, b: 26 }, W = width - m.l - m.r, HH = height - m.t - m.b;
+  const n = series[0].y.length, x0 = xs ? xs[0] : 0, x1 = xs ? xs[n - 1] : n - 1;
+  const X = i => m.l + (n > 1 ? ((xs ? xs[i] : i) - x0) / (x1 - x0) : 0.5) * W, Y = v => m.t + (1 - y(v)) * HH;
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": label, tabindex: 0 });
+  for (const v of ticksY) {
+    svg.append(svgEl("line", { x1: m.l, x2: width - m.r, y1: Y(v), y2: Y(v), stroke: v === zero ? "var(--axis)" : "var(--grid)" }),
+      svgEl("text", { x: m.l - 8, y: Y(v) + 4, "text-anchor": "end" }, formatY(v)));
+  }
+  let lastX = -99;
+  for (const [i, text] of ticksX) {
+    if (X(i) - lastX < 44) continue;
+    lastX = X(i);
+    svg.append(svgEl("text", { x: X(i), y: height - 6, "text-anchor": "middle" }, text));
+  }
+  if (mark) {
+    const x = m.l + (mark.x - x0) / (x1 - x0) * W;
+    if (x >= m.l - 1 && x <= width - m.r + 1) svg.append(svgEl("line", { x1: x, x2: x, y1: m.t, y2: m.t + HH, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }),
+      svgEl("text", { x: x + (x > width - 130 ? -6 : 6), y: m.t + 8, "text-anchor": x > width - 130 ? "end" : "start" }, mark.text));
+  }
+  for (const s of series) {
+    let path = "", pen = false;
+    s.y.forEach((v, i) => { if (!Number.isFinite(v)) { pen = false; return; } path += (pen ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1); pen = true; });
+    svg.append(svgEl("path", { d: path, fill: "none", stroke: `var(${s.hue})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    if (n <= 40) s.y.forEach((v, i) => Number.isFinite(v) && svg.append(svgEl("circle", { cx: X(i), cy: Y(v), r: 4, fill: `var(${s.hue})`, stroke: "var(--surface)", "stroke-width": 2 })));
+  }
+  const hair = svgEl("line", { y1: m.t, y2: m.t + HH, stroke: "var(--axis)", visibility: "hidden" }), tip = el("div", { className: "tip", hidden: true });
+  svg.append(hair);
+  let spot = n - 1;
+  const show = i => {
+    spot = Math.max(0, Math.min(n - 1, i));
+    hair.setAttribute("x1", X(spot)); hair.setAttribute("x2", X(spot)); hair.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", {}, titles(spot)), ...series.map(s => el("div", {}, key(s.hue), el("b", {}, Number.isFinite(s.y[spot]) ? formatY(s.y[spot], true) : "–"), el("span", {}, s.name))));
+    tip.hidden = false;
+    const left = X(spot) + 14, wide = tip.offsetWidth;
+    tip.style.left = Math.max(0, left + wide > width ? X(spot) - 14 - wide : left) + "px";
+    tip.style.top = m.t + "px";
+  };
+  const hide = () => { hair.setAttribute("visibility", "hidden"); tip.hidden = true; };
+  svg.addEventListener("pointermove", e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    let best = 0;
+    if (xs) for (let i = 1; i < n; i++) { if (Math.abs(X(i) - px) < Math.abs(X(best) - px)) best = i; }
+    else best = Math.round((px - m.l) / W * (n - 1));
+    show(best);
+  });
+  svg.addEventListener("pointerleave", hide);
+  svg.addEventListener("focus", () => svg.matches(":focus-visible") && show(spot));
+  svg.addEventListener("blur", hide);
+  svg.addEventListener("keydown", e => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step) { e.preventDefault(); show(spot + step * (n > 200 ? 5 : 1)); }
+  });
+  box.replaceChildren(svg, tip);
+}
+
+// ---------- Controls ----------
+const shown = (q, v) => q.c ? q.c.find(c => c[0] === v)[1] : v === off ? "off" : q.u === "$" || q.u === "$M" ? "$" + v.toLocaleString("en-US") + (q.u === "$M" ? "M" : "") : +v.toFixed(3) + (q.u && q.u !== "%" && q.u !== "×" ? " " : "") + q.u;
+const rows = {};
+function buildControls() {
+  const panel = $("controls"), dates = el("fieldset", {}, el("legend", {}, "Periods to compare"));
+  for (const i of PERIODS) {
+    const input = (k, text) => { const e = el("input", { type: "date", min: D.days[0], max: D.last, "aria-label": `Period ${i + 1} ${text}` }); e.onchange = () => { if (e.value) { now[k] = e.value; update(); } }; rows[k] = { date: e }; return e; };
+    dates.append(el("div", { className: "period" }, el("b", {}, key(HUES[i]), `Period ${i + 1}: first and last day`), input("from" + i, "first day"), input("to" + i, "last day")));
+  }
+  panel.append(dates);
+  for (const [title, params] of GROUPS) {
+    const set = el("fieldset", {}, el("legend", {}, title));
+    for (const q of params) {
+      const was = el("div", { className: "was", hidden: true }), id = "in-" + q.k;
+      let row;
+      if (q.c) {
+        const pick = el("select", { id }, ...q.c.map(c => el("option", { value: c[0] }, c[1])));
+        pick.onchange = () => { now[q.k] = pick.value; update(); };
+        row = el("div", { className: "row choice" }, el("label", { htmlFor: id }, q.t), pick, was);
+        rows[q.k] = { row, was, pick };
+      } else {
+        const box = el("input", { id, type: "number", min: q.r[0], max: q.r[1], step: "any" });
+        const slider = q.noSlider ? null : el("input", { type: "range", min: q.r[0], max: q.r[1], step: q.r[2], "aria-label": q.t });
+        const tick = q.opt ? el("input", { type: "checkbox", "aria-label": "Use: " + q.t }) : null;
+        const set1 = v => { now[q.k] = v; update(); };
+        box.onchange = () => set1(box.value === "" ? (q.opt ? off : FROZEN[q.k]) : Number(box.value));
+        if (slider) slider.oninput = () => set1(fromSlider(q, Number(slider.value)));
+        if (tick) tick.onchange = () => set1(tick.checked ? q.opt : off);
+        row = el("div", { className: "row" }, el("label", { htmlFor: id }, tick, q.t), el("div", { className: "num" }, q.u.startsWith("$") ? "$" : null, box, q.u.startsWith("$") ? q.u.slice(1) : q.u), slider, was);
+        rows[q.k] = { row, was, box, slider, tick };
+        if (slider && wide(q)) { slider.min = 0; slider.max = 1000; slider.step = 1; }
+      }
+      set.append(row);
+    }
+    panel.append(set);
+  }
+}
+// Wide ranges get a curved slider, so that small values are easy to reach.
+const wide = q => q.r[0] >= 0 && q.r[1] / Math.max(q.r[2], q.r[0]) > 60 && q.k !== "hold" && q.k !== "early";
+const fromSlider = (q, s) => !wide(q) ? s : Math.min(q.r[1], Math.max(q.r[0], +(Math.round((q.r[0] + (q.r[1] - q.r[0]) * (s / 1000) ** 2.5) / q.r[2]) * q.r[2]).toFixed(6)));
+const toSlider = (q, v) => !wide(q) ? v : Math.round(1000 * ((v - q.r[0]) / (q.r[1] - q.r[0])) ** 0.4);
+function showControls() {
+  for (const q of PARAMS) {
+    const r = rows[q.k], v = now[q.k], changed = v !== FROZEN[q.k];
+    r.row.classList.toggle("changed", changed);
+    r.was.hidden = !changed;
+    r.was.textContent = "Frozen rule: " + shown(q, FROZEN[q.k]);
+    if (q.c) { r.pick.value = v; continue; }
+    r.row.classList.toggle("off", v === off);
+    r.box.value = v === off ? "" : +v.toFixed(4);
+    r.box.placeholder = q.opt ? "off" : "";
+    if (r.tick) r.tick.checked = v !== off;
+    if (r.slider && document.activeElement !== r.slider) r.slider.value = toSlider(q, v === off ? q.opt : v);
+  }
+  for (const i of PERIODS) for (const k of ["from" + i, "to" + i]) if (document.activeElement !== rows[k].date) rows[k].date.value = now[k];
+}
+
+// ---------- Results ----------
+const METRICS = {
+  excess: ["Average excess return per trade", signed], result: ["Average return per trade", signed], t: ["t value of the excess return", v => num(v)],
+  annual: ["Yearly return of the portfolio", signed], fall: ["Largest fall of the portfolio", pct], wins: ["Share of trades that made money", pct], trades: ["Completed trades", v => num(v, 0)],
+};
+const nice = d => new Date(d + "T00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
+const whole = p => [PERIODS.map(i => p["from" + i]).sort()[0], PERIODS.map(i => p["to" + i]).sort().at(-1)];
+let run, pinnedRun, sortBy = ["date", -1], shownTrades = [];
+
+function showResults() {
+  const [from, to] = whole(now), ranges = [...PERIODS.map(i => [now["from" + i], now["to" + i]]), [from, to]];
+  const against = now.versus === "spy" ? "SPY" : "the average liquid stock", same = toHash(now) === toHash(pinned);
+  const frozen = toHash({ ...pinned, ...Object.fromEntries(PERIODS.flatMap(i => [["from" + i, FROZEN["from" + i]], ["to" + i, FROZEN["to" + i]]])) }) === "";
+  const other = frozen ? "Frozen rule" : "Comparison";
+  $("results-note").textContent = `Excess is the return above ${against} over the same days, before costs. The t value uses one average per month. Portfolio figures are after costs. ${same ? "" : `Small figures: ${other.toLowerCase()}.`}`;
+  const small = ranges.some(([a, b], i) => i < 3 && measure(run, a, b).trades < 30);
+  const parts = [];
+  if (small) parts.push("At least one period has fewer than 30 completed trades, so its averages can swing on one or two stocks.");
+  const used = now.hold < F.max_hold && now.wait + now.hold === F.max_hold;
+  if (used) parts.push("Prices are stored for 120 sessions after a signal, which limits the wait and the hold together.");
+  $("note").textContent = parts.join(" ");
+  const cell = (m, c, k, f) => same ? f(m[k]) : [f(m[k]), f(c[k])];
+  fill($("results"), ["Period", "Trades", "Made money", "Return per trade", "Excess per trade", "t value", "Worst trade", "Yearly return", "SPY yearly", "Largest fall", "SPY largest fall"],
+    ranges.map(([a, b], i) => {
+      const m = measure(run, a, b), c = measure(pinnedRun, a, b), name = el("span", { style: "display:inline-flex;gap:6px;align-items:center" }, i < 3 ? key(HUES[i]) : null, a > b ? "Dates are reversed" : i < 3 ? `${nice(a)} – ${nice(b)}` : "Whole range");
+      return [name, cell(m, c, "trades", v => num(v, 0)), cell(m, c, "wins", v => pct(v, 0)), cell(m, c, "result", signed), cell(m, c, "excess", signed), cell(m, c, "t", v => num(v)), cell(m, c, "worst", v => pct(v, 0)),
+        cell(m, c, "annual", signed), signed(m.spyAnnual), cell(m, c, "fall", v => pct(v, 0)), pct(m.spyFall, 0)];
+    }));
+
+  const [a, b] = span(from, to), curve = daily => { let v = now.start; return Array.from(daily.subarray(a, b), r => v *= 1 + r); };
+  const series = [{ name: "SPY", hue: "--index", y: curve(SPY) }];
+  if (!same) series.push({ name: other, hue: "--pinned", y: curve(pinnedRun.daily) });
+  series.push({ name: "Your settings", hue: "--yours", y: curve(run.daily) });
+  $("curve-legend").replaceChildren(...[...series].reverse().map(s => el("span", {}, key(s.hue), `${s.name}: ${money(s.y.at(-1), true)}`)));
+  if (b - a > 1) {
+    const every = series.flatMap(s => s.y).filter(v => v > 0), lo = every.reduce((x, y) => Math.min(x, y)) * 0.95, hi = every.reduce((x, y) => Math.max(x, y)) * 1.05;
+    const years = [];
+    for (let d = a; d < b; d++) if (d === a || D.days[d].slice(0, 4) !== D.days[d - 1].slice(0, 4)) years.push([d - a, D.days[d].slice(0, 4)]);
+    const base = { ticksX: years, titles: i => nice(D.days[a + i]) };
+    lines($("curve"), { ...base, series, height: 300, y: v => (Math.log(Math.max(v, lo)) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)), ticksY: logTicks(lo, hi), formatY: money, label: "Account value over time" });
+    const falls = series.map(s => { let top = now.start; return { ...s, y: s.y.map(v => { top = Math.max(top, v); return v / top - 1; }) }; });
+    const deep = Math.min(-0.05, falls.flatMap(s => s.y).reduce((x, y) => Math.min(x, y)));
+    lines($("falls"), { ...base, series: falls, height: 180, y: v => 1 - v / deep, ticksY: niceTicks(deep, 0, 4), zero: 0, formatY: (v, full) => pct(v, full ? 1 : 0), label: "Fall from the previous high over time" });
+  } else for (const id of ["curve", "falls"]) $(id).replaceChildren("There are no prices in these dates.");
+
+  const first = +from.slice(0, 4), yearRows = [];
+  for (let y = first; y <= +to.slice(0, 4); y++) {
+    const m = measure(run, `${y}-01-01` < from ? from : `${y}-01-01`, `${y}-12-31` > to ? to : `${y}-12-31`);
+    yearRows.push([String(y), num(m.trades, 0), signed(m.excess), signed(m.total), signed(m.spyTotal), pct(m.fall, 0)]);
+  }
+  fill($("years"), ["Year", "Trades", "Excess per trade", "Portfolio", "SPY", "Largest fall"], yearRows);
+
+  const inside = run.trades.filter(t => t.date >= from && t.date <= to), done = inside.filter(t => t.complete), kinds = {};
+  for (const t of done) (kinds[t.why] ??= []).push(t);
+  fill($("reasons"), ["Reason", "Trades", "Share", "Average return", "Average sessions held"], Object.entries(kinds).sort((x, y) => y[1].length - x[1].length)
+    .map(([k, list]) => [k, num(list.length, 0), pct(list.length / done.length, 0), signed(mean(list.map(t => t.result))), num(mean(list.map(t => t.exit - t.first + 1)), 0)]));
+  $("reasons").append(el("caption", {},
+    [`${inside.length - done.length} more trades lack the full holding period on record: they are recent, or the stock stopped trading. They count in the portfolio but not in the averages.`, run.passed ? `${run.passed} signals were passed over because the portfolio was full.` : ""].join(" ")));
+  shownTrades = inside;
+  showTrades();
+}
+const money = (v, full) => "$" + (full ? Math.round(v).toLocaleString("en-US") : v >= 1e6 ? +(v / 1e6).toFixed(1) + "M" : v >= 1e4 ? +(v / 1e3).toFixed(1) + "K" : Math.round(v).toLocaleString("en-US"));
+
+const COLUMNS = [
+  ["symbol", "Stock", t => S.symbol[t.i], v => v], ["date", "Signal", t => t.date, v => v],
+  ["bought", "Bought", t => D.days[DAY[t.first]] || "", v => v], ["sold", "Sold", t => t.exit < 0 ? "" : D.days[DAY[t.exit]] || "", v => v || "–"],
+  ["why", "Reason", t => t.exit >= 0 ? t.why : "Not finished, to date", v => v], ["held", "Sessions", t => (t.exit < 0 ? Math.min(OFFSET[t.i + 1], t.first + now.hold) - 1 : t.exit) - t.first + 1, v => String(v)],
+  ["result", "Return", t => t.result, signed], ["excess", "Excess", t => t.excess, signed],
+  ["gap", "Gap", t => S.gap[t.i], v => pct(v)], ["beat", "Beat", t => S.surprise[t.i] / 100, v => pct(v, 0)], ["volume", "Volume", t => S.volume[t.i], v => num(v) + "×"],
+  ["cover", "Days to cover", t => S.cover[t.i] ?? NaN, v => num(v)],
+];
+function sorted() {
+  const get = COLUMNS.find(c => c[0] === sortBy[0])[2];
+  return [...shownTrades].sort((x, y) => { const a = get(x), b = get(y); if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(a) - Number.isNaN(b); return (a < b ? -1 : a > b ? 1 : 0) * sortBy[1]; });
+}
+function showTrades() {
+  const list = sorted();
+  $("trade-count").textContent = `${list.length.toLocaleString("en-US")} trades${list.length > 300 ? ", first 300 shown. The CSV has them all." : ""}`;
+  fill($("trades"), COLUMNS.map(([k, title]) => { const b = el("button", { title: "Sort" }, title + (sortBy[0] === k ? (sortBy[1] > 0 ? " ▲" : " ▼") : "")); b.onclick = () => { sortBy = [k, sortBy[0] === k ? -sortBy[1] : k === "symbol" ? 1 : -1]; showTrades(); }; return b; }),
+    list.slice(0, 300).map(t => COLUMNS.map(c => c[3](c[2](t)))));
+}
+
+function showSweep() {
+  const q = PARAMS.find(x => x.k === $("sweep-key").value), [name, format] = METRICS[$("sweep-metric").value], metric = $("sweep-metric").value;
+  const values = [];
+  for (let v = q.s[0]; v <= q.s[1] + 1e-9; v += q.s[2]) values.push(+v.toFixed(4));
+  if (now[q.k] !== off && now[q.k] >= q.s[0] && now[q.k] <= q.s[1] && !values.includes(now[q.k])) values.push(now[q.k]);
+  values.sort((a, b) => a - b);
+  const results = values.map(v => { const r = simulate(sane({ ...now, [q.k]: v })); return PERIODS.map(i => measure(r, now["from" + i], now["to" + i])); });
+  const series = PERIODS.map(i => ({ name: `${now["from" + i].slice(0, 7)} to ${now["to" + i].slice(0, 7)}`, hue: HUES[i], y: results.map(r => r[i][metric]) }));
+  $("sweep-legend").replaceChildren(...series.map(s => el("span", {}, key(s.hue), s.name)));
+  const every = series.flatMap(s => s.y).filter(Number.isFinite);
+  if (!every.length) $("sweep").replaceChildren("No completed trades to show.");
+  else {
+    let lo = Math.min(0, ...every), hi = Math.max(0, ...every);
+    const room = (hi - lo || 1) * 0.08; if (lo < 0) lo -= room; if (hi > 0) hi += room; if (lo === hi) hi = 1;
+    const ticks = niceTicks(lo, hi), coarse = metric === "t" || metric === "trades" ? (v, full) => num(v, metric === "t" ? 1 : 0) : (v, full) => pct(v, full ? 1 : ticks[1] - ticks[0] < 0.01 ? 1 : 0);
+    lines($("sweep"), { series, xs: values, height: 280, y: v => (v - lo) / (hi - lo), ticksY: ticks, zero: 0, formatY: coarse, ticksX: values.map((v, i) => [i, shown(q, v).replace(" sessions", "").replace(" days", "")]),
+      titles: i => `${q.t}: ${shown(q, values[i])}`, mark: now[q.k] === off ? null : { x: now[q.k], text: "Now: " + shown(q, now[q.k]) }, label: `${name} for different values of: ${q.t}` });
+  }
+  fill($("sweep-table"), [q.t, ...series.flatMap(s => [name + ", " + s.name, "Trades"])], values.map((v, k) => [shown(q, v), ...PERIODS.flatMap(i => [format(results[k][i][metric]), num(results[k][i].trades, 0)])]));
+}
+
+// ---------- Wiring ----------
+let frame = 0, timer = 0;
+function update() {
+  sane(now);
+  showControls();
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => {
+    run = simulate(now); pinnedRun = simulate(pinned);
+    showResults();
+    history.replaceState(null, "", "#" + toHash(now));
+  });
+  clearTimeout(timer);
+  timer = setTimeout(showSweep, 200);
+}
+$("reset").onclick = () => { now = { ...FROZEN }; pinned = { ...FROZEN }; update(); };
+$("pin").onclick = () => { pinned = { ...now }; update(); };
+$("copy").onclick = async () => {
+  let ok = true;
+  try { await navigator.clipboard.writeText(location.href); } catch { ok = false; }
+  $("copy").textContent = ok ? "Copied" : "Copy the address bar instead";
+  setTimeout(() => $("copy").textContent = "Copy link to these settings", 2000);
+};
+$("csv").onclick = () => {
+  const quote = v => `"${String(v).replaceAll('"', '""')}"`;
+  const text = [COLUMNS.map(c => c[1]), ...sorted().map(t => COLUMNS.map(c => { const v = c[2](t); return Number.isNaN(v) ? "" : v; }))].map(r => r.map(quote).join(",")).join("\r\n");
+  const link = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/csv" })), download: "tuner_trades.csv" });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+for (const q of PARAMS.filter(q => q.s)) $("sweep-key").append(el("option", { value: q.k }, q.t));
+for (const [k, [name]] of Object.entries(METRICS)) $("sweep-metric").append(el("option", { value: k }, name));
+$("sweep-key").value = "hold";
+$("sweep-key").onchange = $("sweep-metric").onchange = showSweep;
+window.addEventListener("hashchange", () => { now = fromHash(location.hash.slice(1)); update(); });
+let resizing = 0;
+window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(update, 150); });
+
+load().then(() => {
+  buildControls();
+  now = fromHash(location.hash.slice(1));
+  const wrong = selfCheck();
+  if (wrong.length) $("problem").textContent = `This page does not reproduce the Python backtest for: ${wrong.join("; ")}. Do not rely on its figures.`;
+  $("status").textContent = `Prices to ${nice(D.last)}. ${COUNT.toLocaleString("en-US")} earnings signals.${wrong.length ? "" : " Matches the Python backtest for the frozen rule."}`;
+  update();
+}).catch(e => { $("problem").textContent = "The page could not load its prices: " + e.message; $("status").textContent = ""; });
+</script>
+</body>
+</html>
