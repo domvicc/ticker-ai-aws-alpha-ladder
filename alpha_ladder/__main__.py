@@ -8,17 +8,17 @@ from zoneinfo import ZoneInfo
 
 import polars as pl
 
-from alpha_ladder import broker, extract, forward, orders, strength
+from alpha_ladder import broker, extract, forward, orders, sources, strength
 from alpha_ladder.backtest import report
 from alpha_ladder.strategy import load_config, plan
 
 
-def refresh_strength(signals, benchmark, config, args):
+def refresh_strength(signals, benchmark, config, source):
     """Bring the library of past signals up to date, and return the strength of each signal of the rule."""
     settings = load_config("strength")
 
     def history(events):
-        return extract.query_history(events, settings, config["sizing"]["idle_symbol"], args.profile, args.region)
+        return extract.query_history(events, settings, config["sizing"]["idle_symbol"], source)
 
     return strength.rate(strength.refresh(signals, benchmark, history, config, settings), config, settings)
 
@@ -49,24 +49,27 @@ def run_daily(args, config):
     paper, ledger, positions, closed = open_account(args)
     if not args.preview:
         orders.save(ledger)
+    source = sources.connect(args.source, args.profile, args.region)
     started, rows = forward.load()
     today = date.today()
     start = min([today - timedelta(days=100)]
                 + [date.fromisoformat(r["signal_date"]) for r in rows if r["status"] in ("pending", "open")])
     with ThreadPoolExecutor(2) as pool:
-        signals = pool.submit(extract.query_signals, start, today + timedelta(days=1), args.profile, args.region)
-        index = pool.submit(extract.query_benchmark, config["sizing"]["idle_symbol"], start - timedelta(days=10),
-                            args.profile, args.region)
+        signals = pool.submit(extract.query_signals, start, today + timedelta(days=1), source)
+        index = pool.submit(extract.query_benchmark, config["sizing"]["idle_symbol"], start - timedelta(days=10), source)
         signals, index = signals.result(), index.result()
     latest = index["session_date"].max()
     print(f"Latest prices: {latest}.")
+    if source.session and latest > source.session:   # some stocks would still be a day behind, and their signals missed
+        raise SystemExit("The prices of that day are still being loaded to S3, so nothing was logged or sent. "
+                         "Run daily again when the load has finished.")
     if not forward.in_time(latest, datetime.now(ZoneInfo("America/New_York")), closed):
         print("WARNING: prices are out of date. New buys may be missed.")
     started, ratings = started or latest, None
     try:
         if not strength.LIBRARY.is_file():
             raise SystemExit("run the extract command once to build the library of past signals.")
-        ratings = refresh_strength(signals, index, config, args)
+        ratings = refresh_strength(signals, index, config, source)
     except (Exception, SystemExit) as error:   # a problem with strength must never hide a buy or sell
         print("WARNING: strength is not available. It stays blank for now, and new buys get the normal size. "
               f"{type(error).__name__}: {error}")
@@ -110,8 +113,10 @@ def main():
     parser = argparse.ArgumentParser(prog="alpha_ladder", description=__doc__)
     parser.add_argument("--profile", default="dgai-ticker-ai", help="AWS profile (default: %(default)s)")
     parser.add_argument("--region", default="us-east-2", help="AWS region (default: %(default)s)")
+    parser.add_argument("--source", choices=("s3", "synapse"), default="s3",
+                        help="Where the data comes from. Synapse is only for comparing the two (default: %(default)s)")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("extract", help="Query Synapse and replace the Parquet files in data/")
+    commands.add_parser("extract", help="Query the source and replace the Parquet files in data/")
     commands.add_parser("backtest", help="Report the frozen rule by period and cost scenario")
     scan = commands.add_parser("scan", help="Show what the rule would buy, hold and sell next")
     scan.add_argument("--equity", type=float, required=True)
@@ -126,8 +131,9 @@ def main():
 
     with pl.Config(tbl_rows=-1, tbl_cols=-1, tbl_width_chars=160, float_precision=3):
         if args.command == "extract":
-            print(extract.refresh(config, args.profile, args.region))
-            rated = refresh_strength(pl.read_parquet(extract.SIGNALS), pl.read_parquet(extract.BENCHMARK), config, args)
+            source = sources.connect(args.source, args.profile, args.region)
+            print(extract.refresh(config, source))
+            rated = refresh_strength(pl.read_parquet(extract.SIGNALS), pl.read_parquet(extract.BENCHMARK), config, source)
             print(f"Rated the strength of {rated['lookalike'].count():,} past signals in {strength.LIBRARY}.")
         elif args.command == "backtest":
             if not (extract.SIGNALS.is_file() and extract.BENCHMARK.is_file()):
@@ -141,7 +147,7 @@ def main():
             config["sizing"]["fraction_per_position"] = args.fraction
             today = date.today()
             recent = extract.query_signals(today - timedelta(days=100), today + timedelta(days=1),
-                                           args.profile, args.region)
+                                           sources.connect(args.source, args.profile, args.region))
             latest = pl.concat([recent["signal_date"], recent["session_date"].drop_nulls()]).max()
             print(f"Latest session seen: {latest}. This plan is stale unless that is the last completed session.")
             print(plan(recent, args.equity, config))

@@ -147,7 +147,7 @@ These years were already seen too, so the figures are flattered. At these sizes 
 
 ## Setup and use
 
-Requires Python 3.10 or later, ODBC Driver 18 for SQL Server and the `dgai-ticker-ai` AWS profile.
+Requires Python 3.10 or later and the `dgai-ticker-ai` AWS profile.
 
 ```powershell
 python -m venv .venv
@@ -156,13 +156,26 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e C:\appdev\ticker-ai-aws-alpaca  # Alpaca access
 .\.venv\Scripts\python.exe -B -m pytest      # no connection needed
 aws login --profile dgai-ticker-ai
-.\run.cmd extract                            # Synapse to data/, and the library of past signals
+.\run.cmd extract                            # S3 to data/, and the library of past signals
 .\run.cmd backtest                           # all periods and cost scenarios
 .\run.cmd scan --equity 10000                # the rule's whole current portfolio, at 5% per stock
 .\run.cmd account                            # check the Alpaca paper connection. Sends nothing
 .\run.cmd daily --preview                    # show the next orders. Sends and saves nothing
 .\run.cmd daily                              # update the forward log and send the orders to the paper account
 ```
+
+### Data
+
+The data is in the S3 bucket `ticker-ai-alpha-raw`, one Parquet file per stock, or per date for FINRA. The loader in
+`ticker-ai-aws-alpha` fills it. DuckDB runs the files in `sql/` on it, where `dgai.<dataset>` stands for the files of a dataset.
+
+- **Unfinished loads are refused.** Every command that reads S3 stops if the last full load of a dataset is missing or not
+  usable. `daily` also stops while new prices are still loading, because it would miss signals.
+- **Companies with "test" in their name are left out,** in any case. That filter is meant for test tickers, but it also drops
+  Aehr Test Systems (AEHR), inTest (INTT) and Whitestone REIT (WSR). Synapse did the same, and it is kept so that results stay equal.
+- **To compare with Synapse,** put `--source synapse` before the command, for example
+  `.\run.cmd --source synapse daily --preview`. It needs ODBC Driver 18 for SQL Server and uses the queries in `sql/synapse/`.
+  Both go once Synapse is retired.
 
 ### Paper trading
 
@@ -200,6 +213,8 @@ are simulated, so they test the connection rather than the strategy.
 
 | File | Purpose |
 |---|---|
+| `alpha_ladder/sources.py` | Connects to S3 or Synapse, and runs the SQL files |
+| `sql/synapse/` | The same queries for Synapse, for comparison |
 | `sql/signals.sql` | Finds earnings shocks and the 60 sessions after each |
 | `sql/benchmark.sql` | Daily SPY returns |
 | `sql/history.sql` | Daily bars before each event, for the strength readings |
@@ -220,7 +235,7 @@ are simulated, so they test the connection rather than the strategy.
 take profit, trailing stop, position sizing, costs and dates. Open it in a browser. It works offline and changes nothing live.
 
 ```powershell
-.\.venv\Scripts\python.exe -B -m research.tuner.build --refresh   # query Synapse, then rebuild the page
+.\.venv\Scripts\python.exe -B -m research.tuner.build --refresh   # query S3, then rebuild the page
 .\.venv\Scripts\python.exe -B -m research.tuner.build             # rebuild from the last query
 ```
 

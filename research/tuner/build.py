@@ -1,7 +1,7 @@
 """Research only: build tuner.html, one self-contained page for trying other settings. Changes nothing live.
 
 Run from the project root: .venv\\Scripts\\python.exe -B -m research.tuner.build [--refresh]
---refresh queries Synapse first and needs `aws login --profile dgai-ticker-ai`. Without it the saved extract is reused.
+--refresh queries S3 first and needs `aws login --profile dgai-ticker-ai`. Without it the saved extract is reused.
 """
 
 import argparse
@@ -11,48 +11,28 @@ import json
 import sys
 from array import array
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from datetime import date
 from pathlib import Path
 
 import polars as pl
 
 from alpha_ladder.backtest import report
-from alpha_ladder.extract import FIRST_SIGNAL, connection_string
+from alpha_ladder.extract import FIRST_SIGNAL
+from alpha_ladder.sources import S3
 from alpha_ladder.strategy import ROOT, load_config
 
 HERE = Path(__file__).resolve().parent
 SIGNALS, MARKET = (ROOT / "data" / f"tuner_{name}.parquet" for name in ("signals", "market"))
-TEXT = ("symbol", "signal_date", "session_date")
 WARM_UP = "2017-11-16"   # 60 days before the first signal, as in the extract command
 FLOORS = {"min_open_gap": 0.04, "min_relative_volume": 2, "min_surprise_percent": 0, "min_close": 2,
           "min_average_dollar_volume": 1_000_000, "max_hold": 120}   # keep in step with signals.sql
 SCALE = 10_000           # prices are stored as whole basis points of log price against the signal close
 
 
-def query(name, parameters, connection):
-    cursor = connection.cursor()
-    cursor.execute((HERE / f"{name}.sql").read_text(encoding="utf-8"), parameters)
-    names = [column[0] for column in cursor.description]
-    schema = {n: pl.String if n in TEXT else pl.Float64 for n in names}
-    parts = []
-    while rows := cursor.fetchmany(100_000):
-        parts.append(pl.DataFrame({n: pl.Series(values, dtype=schema[n], strict=False)
-                                   for n, values in zip(names, zip(*rows))}))
-    return pl.concat(parts)
-
-
 def refresh(profile, region):
-    import pyodbc
-
-    settings = connection_string(profile, region)
-
-    def pull(name):
-        with closing(pyodbc.connect(settings, timeout=15)) as connection:
-            return query(name, [WARM_UP, FIRST_SIGNAL.isoformat()], connection)
-
-    with ThreadPoolExecutor(2) as pool:
-        market, signals = pool.map(pull, ("market", "signals"))
+    source = S3(profile, region)
+    market, signals = (source.query(f"{name}.sql", [WARM_UP, FIRST_SIGNAL.isoformat()], folder=HERE)
+                       for name in ("market", "signals"))
     if signals.select("symbol", "signal_date", "session").is_duplicated().any():
         raise SystemExit("The source returned duplicate signal rows.")
     SIGNALS.parent.mkdir(exist_ok=True)
@@ -128,7 +108,7 @@ def payload(signals, market, config):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="research.tuner.build", description=__doc__)
-    parser.add_argument("--refresh", action="store_true", help="Query Synapse and replace data/tuner_*.parquet first")
+    parser.add_argument("--refresh", action="store_true", help="Query S3 and replace data/tuner_*.parquet first")
     parser.add_argument("--profile", default="dgai-ticker-ai")
     parser.add_argument("--region", default="us-east-2")
     args = parser.parse_args()
