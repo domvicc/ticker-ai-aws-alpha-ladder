@@ -7,7 +7,7 @@ import polars as pl
 import pytest
 
 from alpha_ladder import __main__ as cli
-from alpha_ladder import extract, forward, sources, strength
+from alpha_ladder import extract, forward, sources, state, strength
 from alpha_ladder.strategy import ROOT, load_config
 
 STRATEGY = load_config() | {"exit": {"hold_sessions": 3, "early_check": {"after_sessions": 1, "min_gain": 0.0}}}
@@ -90,9 +90,13 @@ def test_refresh_measures_only_new_events_and_keeps_old_ones(tmp_path, monkeypat
     monkeypatch.setattr(strength, "measure", lambda events, history, symbol: events.select(strength.KEY).with_columns(
         *[pl.lit(0.5).alias(name) for name in strength.READINGS]))
 
+    store = state.Folder(tmp_path)
+
     def update(rows):
-        return strength.refresh(pl.DataFrame(rows), INDEX, lambda new: asked.append(new["symbol"].to_list()), STRATEGY,
-                                SETTINGS, tmp_path / "library.parquet")
+        library = strength.refresh(pl.DataFrame(rows), INDEX, lambda new: asked.append(new["symbol"].to_list()), STRATEGY,
+                                   SETTINGS, strength.load(store))
+        strength.save(library, store)
+        return library
     assert update(HELD[:2])["excess"].to_list() == [None]
     assert update(HELD)["excess"].null_count() == 0
     later = [row | {"symbol": "NEW", "signal_date": "2026-01-06"} for row in HELD]
@@ -106,8 +110,8 @@ def test_logged_strength_never_changes(tmp_path):
     ratings = pl.DataFrame({"symbol": ["AAA"], "signal_date": ["2027-01-04"], "volatility": [0.06], "lookalike": [0.0],
                             "strength": [0.8]})
     rows = forward.add_strength([old], ratings)   # a log from before these columns existed
-    forward.save("2027-01-04", rows, tmp_path)
-    loaded = forward.load(tmp_path)[1]
+    forward.save("2027-01-04", rows, state.Folder(tmp_path))
+    loaded = forward.load(state.Folder(tmp_path))[1]
     changed = ratings.with_columns(pl.lit(0.9).alias("volatility"), pl.lit(0.9).alias("lookalike"))
     again = forward.add_strength(loaded, changed)[0]
     assert (again["volatility"], again["lookalike"], again["strength"]) == ("0.06", "0.0", "0.8")
@@ -116,7 +120,7 @@ def test_logged_strength_never_changes(tmp_path):
 
 
 @pytest.mark.parametrize("problem", [RuntimeError("no connection"), SystemExit("no library")])
-def test_a_strength_problem_never_hides_a_buy(monkeypatch, capsys, problem):
+def test_a_strength_problem_never_hides_a_buy(monkeypatch, capsys, tmp_path, problem):
     def fail(*_):
         raise problem
     today = date.today().isoformat()
@@ -126,13 +130,15 @@ def test_a_strength_problem_never_hides_a_buy(monkeypatch, capsys, problem):
     monkeypatch.setattr(sources, "S3", lambda *_: argparse.Namespace(session=None))
     monkeypatch.setattr(extract, "query_signals", lambda *_: signals)
     monkeypatch.setattr(extract, "query_benchmark", lambda *_: INDEX.with_columns(pl.lit(today).alias("session_date")))
-    monkeypatch.setattr(forward, "load", lambda: (today, []))
-    monkeypatch.setattr(forward, "save", lambda started, rows: saved.extend(rows))
+    monkeypatch.setattr(forward, "load", lambda store: (today, []))
+    monkeypatch.setattr(forward, "save", lambda started, rows, store: saved.extend(rows))
     monkeypatch.setattr(forward, "in_time", lambda *_: True)
+    monkeypatch.setattr(strength, "load", lambda store: INDEX)
     monkeypatch.setattr(cli, "refresh_strength", fail)
-    monkeypatch.setattr(cli, "open_account", lambda args: (None, [], {}, set()))
-    monkeypatch.setattr(cli, "send_orders", lambda *_: None)
+    monkeypatch.setattr(cli, "open_account", lambda *_: (None, [], {}, set()))
+    monkeypatch.setattr(cli, "send_orders", lambda *_: [])
     monkeypatch.setattr(cli.orders, "save", lambda *_: None)
-    cli.run_daily(argparse.Namespace(profile="", region="", preview=False), load_config())
+    problems = cli.run_daily(argparse.Namespace(profile="", region="", preview=False, state=str(tmp_path)), load_config())
     output = capsys.readouterr().out
     assert "BUY  25 AAA" in output and "WARNING: strength" in output and saved[0]["lookalike"] == ""
+    assert len(problems) == 1 and "strength is not available" in problems[0]   # so the scheduler hears of it

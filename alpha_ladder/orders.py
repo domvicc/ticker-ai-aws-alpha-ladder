@@ -1,11 +1,10 @@
 """Turn the forward log into Alpaca paper orders, and keep this project's own record of them.
 
 The account is shared with other projects. So this project's money and shares come from its own record,
-forward_log/orders.csv, and never from the account's totals. Money that is not in a signal is held in the idle symbol.
+orders.csv, and never from the account's totals. Money that is not in a signal is held in the idle symbol.
 Long only: a sale can never exceed what the record says this project bought, or what the account holds.
 """
 
-import csv
 from math import ceil, floor
 
 from alpha_ladder import forward
@@ -19,17 +18,14 @@ BUFFER = 0.03   # room for the price to move before the open
 LATER = "not sent, because Alpaca is not taking these orders now. Run daily again after 7:00 PM ET"
 
 
-def load(folder=forward.FOLDER):
-    path = folder / "orders.csv"
-    if not path.is_file():
-        return []
-    with path.open(newline="", encoding="utf-8") as source:
-        return [row | {name: float(row[name] or 0) for name in ("shares", "estimate", "filled", "price")}
-                for row in csv.DictReader(source)]
+def load(store):
+    """`store` comes from state.py."""
+    return [row | {name: float(row[name] or 0) for name in ("shares", "estimate", "filled", "price")}
+            for row in forward.read_csv(store, "orders.csv")]
 
 
-def save(ledger, folder=forward.FOLDER):
-    forward.write_csv(folder / "orders.csv", FIELDS, ledger)
+def save(ledger, store):
+    forward.write_csv(store, "orders.csv", FIELDS, ledger)
 
 
 def _record(row, order):
@@ -73,16 +69,23 @@ def value(ledger, positions, trading):
 
 
 class Desk:
-    """Sends one evening's orders. With preview=True it only describes them."""
+    """Sends one evening's orders. With preview=True it only describes them.
 
-    def __init__(self, broker, ledger, config, trading, preview=False, store=save, closed=()):
+    `store(ledger)` saves the record. `problems` holds the lines about orders that should have gone out and did not.
+    """
+
+    def __init__(self, broker, ledger, config, trading, preview, store, closed=()):
         self.broker, self.ledger, self.config, self.trading = broker, ledger, config, trading
-        self.preview, self.store, self.closed = preview, store, closed
+        self.preview, self.store, self.closed, self.problems = preview, store, closed, []
         self.idle = config["sizing"]["idle_symbol"], ""
         self.clock = broker.clock()
         self.positions = {p.symbol: p for p in broker.positions()}
         self.free = {symbol: float(p.qty_available or 0) for symbol, p in self.positions.items()}
         self.lines = []
+
+    def _problem(self, line):
+        self.lines.append(line)
+        self.problems.append(line)
 
     def run(self, rows, fresh):
         """`rows` is the forward log. `fresh` says whether its prices are up to date."""
@@ -101,7 +104,7 @@ class Desk:
                 continue
             row = log.get(key)
             if row is None:
-                self.lines.append(f"CHECK {key[0]}: this project holds {shares:g}, but the log has no such trade.")
+                self._problem(f"CHECK {key[0]}: this project holds {shares:g}, but the log has no such trade.")
                 continue
             # Compare actual holdings with the log, so that a sale missed on an earlier evening is still sent.
             at = "open" if row["status"] == "closed" else forward.sale_due(row, self.config)
@@ -116,7 +119,7 @@ class Desk:
             return True
         symbol, can = key[0], floor(min(shares, self.free.get(key[0], 0)))
         if can < shares:
-            self.lines.append(f"CHECK {symbol}: {shares:g} to sell, but the account has only {can} free.")
+            self._problem(f"CHECK {symbol}: {shares:g} to sell, but the account has only {can} free.")
         if can < 1:
             return False
         self.free[symbol] -= can
@@ -132,7 +135,8 @@ class Desk:
 
     def _buy(self, wanted, fresh):
         if not session_for(self.clock, "open"):
-            self.lines += [f"BUY  {r['shares']} {r['symbol']}: {LATER}." for r in wanted]
+            for r in wanted:
+                self._problem(f"BUY  {r['shares']} {r['symbol']}: {LATER}.")
             return
         if wanted:
             self._release_idle_order()
@@ -150,7 +154,7 @@ class Desk:
             try:
                 offers.append((r, self.broker.price(r["symbol"])))
             except Exception as error:
-                self.lines.append(f"CHECK {r['symbol']}: not bought, because Alpaca gave no price. Run daily again. {error}")
+                self._problem(f"CHECK {r['symbol']}: not bought, because Alpaca gave no price. Run daily again. {error}")
         buys = self._fit(offers, spare + max(held, 0) * price * (1 - BUFFER))
         short = _cost(buys) - spare
         if short > 0 and held >= 1:
@@ -191,7 +195,7 @@ class Desk:
                 self.store(self.ledger)
                 self.lines.append(f"{what}: {row['status']}.")
             except Exception as error:   # the money then stays reserved, and the new buy is reduced or skipped
-                self.lines.append(f"{what}: FAILED. {error}")
+                self._problem(f"{what}: FAILED. {error}")
 
     def _send(self, key, side, at, shares, estimate):
         """Place one order. The record is saved first, so that a crash can never lead to a second order."""
@@ -199,7 +203,7 @@ class Desk:
         what = f"{side.upper():4} {shares} {symbol} at the next {at}"
         session = session_for(self.clock, at)
         if not session:
-            self.lines.append(f"{what}: {LATER}.")
+            self._problem(f"{what}: {LATER}.")
             return False
         if self.preview:
             self.lines.append(f"{what} ({session}), about ${shares * estimate:,.0f}: preview, not sent.")
@@ -221,8 +225,11 @@ class Desk:
                 self._adopt(row)
         self.store(self.ledger)
         placed = row["status"] not in NEVER_PLACED | {"unconfirmed", "rejected"}
-        self.lines.append(f"{what} ({session}), about ${shares * estimate:,.0f}: "
-                          + ("sent." if placed else f"{row['status'].upper()}. {row['note']}"))
+        line = f"{what} ({session}), about ${shares * estimate:,.0f}: "
+        if placed:
+            self.lines.append(line + "sent.")
+        else:
+            self._problem(line + f"{row['status'].upper()}. {row['note']}")
         return placed
 
     def _adopt(self, row):
@@ -233,6 +240,12 @@ class Desk:
             return
         if order:
             _record(row, order)
+
+
+def rejected(ledger, since):
+    """Orders for the session of `since` or later that Alpaca turned down after taking them, and that no newer order replaced."""
+    last = {(r["symbol"], r["signal_date"], r["side"], r["at"], r["session"]): r for r in ledger if r["session"] >= since}
+    return [f"CHECK {r['symbol']}: Alpaca rejected order {r['order_id']}." for r in last.values() if r["status"] == "rejected"]
 
 
 def _cost(buys):

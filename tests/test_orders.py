@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from alpha_ladder import __main__ as cli
-from alpha_ladder import broker, forward, orders
+from alpha_ladder import broker, forward, orders, state
 from alpha_ladder.strategy import load_config
 
 CONFIG = load_config() | {"exit": {"hold_sessions": 10, "early_check": {"after_sessions": 5, "min_gain": 0.0}}}
@@ -290,10 +290,10 @@ def test_a_split_is_flagged():
 def test_record_survives_a_restart(tmp_path):
     alpaca, ledger = bought()
     orders.reconcile(alpaca, ledger)
-    orders.save(ledger, tmp_path)
-    loaded = orders.load(tmp_path)
+    orders.save(ledger, state.Folder(tmp_path))
+    loaded = orders.load(state.Folder(tmp_path))
     assert orders.holdings(loaded) == orders.holdings(ledger) and orders.cash(loaded, TRADING) == orders.cash(ledger, TRADING)
-    assert orders.load(tmp_path / "none") == []
+    assert orders.load(state.Folder(tmp_path / "none")) == []
 
 
 def test_a_problem_midway_still_shows_what_was_sent(capsys):
@@ -301,15 +301,15 @@ def test_a_problem_midway_still_shows_what_was_sent(capsys):
     orders.reconcile(alpaca, ledger)
     alpaca.now += timedelta(days=1)
     alpaca.account = lambda: 1 / 0
-    cli.send_orders(alpaca, ledger, [held(status="closed")], True, CONFIG, TRADING, True)
+    problems = cli.send_orders(alpaca, ledger, [held(status="closed")], True, CONFIG, TRADING, True, None)
     output = capsys.readouterr().out
-    assert "SELL 25 AAA" in output and "STOPPED: ZeroDivisionError" in output
+    assert "SELL 25 AAA" in output and "STOPPED: ZeroDivisionError" in output and "STOPPED" in problems[0]
 
 
-def test_without_alpaca_nothing_is_logged(monkeypatch):
+def test_without_alpaca_nothing_is_logged(monkeypatch, tmp_path):
     def fail(*_):
         raise ConnectionError("no login")
     monkeypatch.setattr(broker, "connect", fail)
     monkeypatch.setattr(forward, "save", lambda *_: pytest.fail("saved"))
     with pytest.raises(SystemExit, match="nothing was logged or sent"):
-        cli.run_daily(Thing(profile="", region="", preview=False), CONFIG)
+        cli.run_daily(Thing(profile="", region="", preview=False, state=str(tmp_path)), CONFIG)

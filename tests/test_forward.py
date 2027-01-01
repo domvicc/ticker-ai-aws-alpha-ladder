@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import polars as pl
 import pytest
 
-from alpha_ladder import forward
+from alpha_ladder import forward, state
 from alpha_ladder.strategy import load_config
 
 CONFIG = load_config() | {"exit": {"hold_sessions": 2}}
@@ -49,8 +49,8 @@ def test_trade_that_fails_the_early_check_sells_at_the_next_open(tmp_path):
     rows = run(run([], signals(), config=config), [first], config=config)
     assert rows[0]["status"] == "open"
     assert forward.actions(rows, config) == ["SELL 25 AAA at the next open (down after 1 sessions)"]
-    forward.save("2027-01-04", rows, tmp_path)
-    rows = run(forward.load(tmp_path)[1], [first, second], config=config)
+    forward.save("2027-01-04", rows, state.Folder(tmp_path))
+    rows = run(forward.load(state.Folder(tmp_path))[1], [first, second], config=config)
     assert (rows[0]["status"], rows[0]["sessions"], rows[0]["last_price"]) == ("closed", 2, 19.845)
     assert rows[0]["stock_return"] == pytest.approx(0.90 * 1.05 - 1)
     assert rows[0]["spy_return"] == pytest.approx(1.02 * 1.10 / 1.5 - 1, abs=1e-6)   # to the same open
@@ -89,8 +89,8 @@ def test_total_stays_within_equity():
 
 def test_save_and_load_keep_progress(tmp_path):
     rows = run(run([], signals()), signals(sessions=1))
-    forward.save("2027-01-04", rows, tmp_path)
-    started, loaded = forward.load(tmp_path)
+    forward.save("2027-01-04", rows, state.Folder(tmp_path))
+    started, loaded = forward.load(state.Folder(tmp_path))
     assert started == "2027-01-04"
     closed = run(loaded, signals(sessions=2))
     assert closed[0]["status"] == "closed" and "1 closed" in forward.progress(closed, CONFIG, load_config("ladder"))

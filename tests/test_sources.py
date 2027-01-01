@@ -93,7 +93,7 @@ def test_daily_stops_while_prices_are_loading(monkeypatch):
     monkeypatch.setattr(sources, "S3", lambda *_: argparse.Namespace(session="2026-12-31"))
     monkeypatch.setattr(extract, "query_signals", lambda *_: None)
     monkeypatch.setattr(extract, "query_benchmark", lambda *_: index)
-    monkeypatch.setattr(cli, "open_account", lambda args: (None, [], {}, set()))
-    monkeypatch.setattr(cli.forward, "load", lambda: (None, []))
+    monkeypatch.setattr(cli, "open_account", lambda *_: (None, [], {}, set()))
+    monkeypatch.setattr(cli.forward, "load", lambda store: (None, []))
     with pytest.raises(SystemExit, match="still being loaded"):
-        cli.run_daily(argparse.Namespace(profile="", region="", preview=True), load_config())
+        cli.run_daily(argparse.Namespace(profile="", region="", preview=True, state="unused"), load_config())

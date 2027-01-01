@@ -6,13 +6,15 @@ signals, from 0 (weak) to 1 (strong). Every reading stops at the session before 
 """
 
 from datetime import date, timedelta
+from io import BytesIO
 
 import numpy as np
 import polars as pl
 
 from alpha_ladder.strategy import ROOT, holdings, qualified
 
-LIBRARY = ROOT / "data" / "strength.parquet"
+FILE = "strength.parquet"
+LIBRARY = ROOT / "data" / FILE   # the copy that `extract` leaves on a computer, for research
 KEY = ["symbol", "signal_date"]
 FIELDS = ["signal_close", "open_gap", "relative_volume", "surprise_percent", "days_to_cover", "average_dollar_volume"]
 READINGS = ["volatility", "return_20", "momentum_12_1", "from_sma_200", "from_high_252", "rsi_14", "adx_14",
@@ -74,11 +76,13 @@ def outcomes(signals, benchmark, strategy):
     )
 
 
-def refresh(signals, benchmark, query_history, strategy, config, path=LIBRARY):
-    """Update the library of past signals. `query_history(events)` returns daily bars, and is asked only for new events."""
+def refresh(signals, benchmark, query_history, strategy, config, known=None):
+    """Return the library of past signals, brought up to date. `known` is the library so far, or None to measure every event.
+
+    `query_history(events)` returns daily bars, and is asked only for events that are not in `known`.
+    """
     reference = strategy | {"signal": config["reference"]}
     events = qualified(signals, reference).select(*KEY, *FIELDS).unique(KEY)
-    known = pl.read_parquet(path) if path.is_file() else None
     if known is not None and (known.is_empty() or known["version"][0] != config["version"]):
         known = None
     new = events if known is None else events.join(known, on=KEY, how="anti")
@@ -92,10 +96,19 @@ def refresh(signals, benchmark, query_history, strategy, config, path=LIBRARY):
                .with_columns(pl.lit(config["version"]).alias("version")))
     if known is not None and signals.height:   # keep what is older than this query covers
         library = pl.concat([known.filter(pl.col("signal_date") < signals["signal_date"].min()), library], how="diagonal")
-    library = library.sort("signal_date", "symbol")
-    path.parent.mkdir(exist_ok=True)
-    library.write_parquet(path)
-    return library
+    return library.sort("signal_date", "symbol")
+
+
+def load(store):
+    """The saved library, or None. `store` comes from state.py."""
+    content = store.read(FILE)
+    return None if content is None else pl.read_parquet(BytesIO(content))
+
+
+def save(library, store):
+    target = BytesIO()
+    library.write_parquet(target)
+    store.write(FILE, target.getvalue())
 
 
 def _percentiles(values, library):

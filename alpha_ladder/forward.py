@@ -1,46 +1,44 @@
 """Forward log: each new signal, tracked against the benchmark from its buy to its sale. It places no orders itself: orders.py does."""
 
 import csv
+import io
 from datetime import date, datetime, time, timedelta
 from math import prod
 from statistics import mean
 from zoneinfo import ZoneInfo
 
 from alpha_ladder.backtest import t_stat
-from alpha_ladder.strategy import ROOT, fails_check, qualified
+from alpha_ladder.strategy import fails_check, qualified
 
-FOLDER = ROOT / "forward_log"
 FIELDS = ("symbol", "signal_date", "status", "shares", "weight", "buy_date", "buy_price", "sessions", "last_date",
           "last_price", "stock_return", "spy_return", "difference", "volatility", "lookalike", "strength")
 ORDER_CUTOFF = time(9, 28)   # Alpaca's deadline for opening-auction orders, New York time
 
 
-def load(folder=FOLDER):
-    """Return (first signal date to log or None, rows)."""
-    started, trades = folder / "started.txt", folder / "trades.csv"
-    if not started.is_file():
-        return None, []
-    rows = []
-    if trades.is_file():
-        with trades.open(newline="", encoding="utf-8") as source:
-            rows = list(csv.DictReader(source))
-    return started.read_text(encoding="utf-8").strip(), rows
+def read_csv(store, name):
+    content = store.read(name)
+    return [] if content is None else list(csv.DictReader(io.StringIO(content.decode("utf-8"), newline="")))
 
 
-def write_csv(path, fields, rows):
-    """Replace a file in one step, so that a crash cannot leave half of it."""
-    path.parent.mkdir(exist_ok=True)
-    draft = path.with_suffix(".tmp")
-    with draft.open("w", newline="", encoding="utf-8") as target:
-        writer = csv.DictWriter(target, fields)
-        writer.writeheader()
-        writer.writerows(rows)
-    draft.replace(path)
+def write_csv(store, name, fields, rows):
+    target = io.StringIO(newline="")
+    writer = csv.DictWriter(target, fields)
+    writer.writeheader()
+    writer.writerows(rows)
+    store.write(name, target.getvalue().encode("utf-8"))
 
 
-def save(started, rows, folder=FOLDER):
-    write_csv(folder / "trades.csv", FIELDS, rows)
-    (folder / "started.txt").write_text(started, encoding="utf-8")
+def load(store):
+    """Return (first signal date to log or None, rows). `store` comes from state.py."""
+    started, rows = store.read("started.txt"), read_csv(store, "trades.csv")
+    if started is None and rows:
+        raise RuntimeError(f"started.txt is missing from {store}, but trades.csv is there. Restore it before running again.")
+    return started and started.decode("utf-8").strip(), rows
+
+
+def save(started, rows, store):
+    store.write("started.txt", started.encode("utf-8"))   # first, so that trades.csv never exists without it
+    write_csv(store, "trades.csv", FIELDS, rows)
 
 
 def in_time(signal_date, now, closed=()):

@@ -172,10 +172,28 @@ The data is in the S3 bucket `ticker-ai-alpha-raw`, one Parquet file per stock, 
 - **Unfinished loads are refused.** Every command that reads S3 stops if the last full load of a dataset is missing or not
   usable. `daily` also stops while new prices are still loading, because it would miss signals.
 - **Companies with "test" in their name are left out,** in any case. That filter is meant for test tickers, but it also drops
-  Aehr Test Systems (AEHR), inTest (INTT) and Whitestone REIT (WSR). It is kept because
-  the rule was tested that way.
+  Aehr Test Systems (AEHR), inTest (INTT) and Whitestone REIT (WSR). It is kept
+  because the rule was tested that way.
 - **Synapse is no longer used.** On 2027-01-01 both sources gave the same 356 signals of the rule since 2018 and the same
   2018–2025 backtest. Commit history has the old queries.
+
+### Saved files
+
+`orders.csv`, `trades.csv`, `started.txt` and `strength.parquet` are in `s3://ticker-ai-alpha-raw/_models/alpha-ladder`, so that every
+computer and container uses the same record of this project's shares.
+
+- **Two runs at once are safe.** A run replaces a file only if nobody changed it since it was read. Otherwise it stops before it
+  orders.
+- **Another place:** put `--state <folder or s3://...>` before the command, or set `ALPHA_LADDER_STATE`. Never trade with two
+  places, because each would count only its own orders.
+- **Old versions** of a replaced file stay in the bucket for 7 days.
+
+### Running in AWS
+
+- **Sign-in:** in a container or Lambda, the role is used. On a computer it is `AWS_PROFILE`, or `dgai-ticker-ai`.
+- **The role needs** to read the datasets, read and write the saved files, list the bucket, and read `alpaca-paper-key` and `alpaca-paper-secret`.
+- **Exit code:** `daily` ends with 1 if an order was not sent, prices are out of date, or strength is missing, and lists the reasons under
+  `NEEDS ATTENTION`. Running it again is safe. `--preview` ends with 0 even then.
 
 ### Paper trading
 
@@ -184,7 +202,7 @@ sends the orders right away, for the next open or close. At other times it updat
 
 - **Paper only.** There is no live option.
 - **Its own money.** The account is shared, so this project counts only its own $10,000 and its own shares, from
-  `forward_log/orders.csv`. It never sells shares that another project bought, and never borrows.
+  `orders.csv`. It never sells shares that another project bought, and never borrows.
 - **Size.** 5% of this project's money, moved by `strength` to between 2.5% and 7.5%. A signal without a strength gets 5%.
   Orders at the open must be whole shares, so a stock that costs more than its amount is skipped.
 - **Spare money is in SPY.** It is sold as needed to pay for a new signal at the same open. SPY is not bought while prices are
@@ -202,7 +220,7 @@ are simulated, so they test the connection rather than the strategy.
 
 `trades.csv` follows the rule itself, whether or not Alpaca filled the orders.
 
-- `forward_log/trades.csv` holds one row per new signal, from the first run onward. It is the only copy, so keep it.
+- `trades.csv` holds one row per new signal, from the first run onward. It is the only copy, so keep it.
 - Each row compares the stock with SPY from the same open to the same close. Closed rows never change.
 - `missed` means the signal was first seen after the opening order deadline. It does not count towards the target.
 - Prices are official opens and closes, not Alpaca fills.
@@ -221,6 +239,7 @@ are simulated, so they test the connection rather than the strategy.
 | `alpha_ladder/strategy.py` | Rule, position size and trade plan |
 | `alpha_ladder/backtest.py` | Portfolio simulation and report |
 | `alpha_ladder/strength.py` | Strength of a signal, from data before the event |
+| `alpha_ladder/state.py` | Keeps the saved files in S3, or in a local folder |
 | `alpha_ladder/ladder.py` | Size changes from forward results |
 | `alpha_ladder/forward.py` | Forward log against SPY |
 | `alpha_ladder/broker.py` | Alpaca paper connection, and when Alpaca accepts orders |

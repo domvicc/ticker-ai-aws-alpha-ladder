@@ -9,9 +9,14 @@ TIME_IN_FORCE = {"open": "opg", "close": "cls"}
 
 
 def connect(profile, region):
+    """`profile` is None in AWS, where the role of the container signs in."""
     from ticker_ai_alpaca import connect as alpaca
 
-    os.environ["AWS_PROFILE"], os.environ["AWS_REGION"] = profile, region   # where the shared package looks for its keys
+    os.environ["AWS_REGION"] = region   # where the shared package looks for its keys
+    if profile:
+        os.environ["AWS_PROFILE"] = profile
+    else:
+        os.environ.pop("AWS_PROFILE", None)
     return alpaca("paper")
 
 
