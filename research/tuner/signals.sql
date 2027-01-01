@@ -9,7 +9,7 @@ WITH bars AS (
     WHERE "timestamp" >= ?
       AND "open" > 0 AND "close" > 0 AND adjusted_close > 0
       AND symbol NOT ILIKE 'Z_ZZT'
-      -- ILIKE ignores case, as Synapse did. It also leaves out AEHR, INTT and WSR, whose names contain "test". That is kept on
+      -- ILIKE ignores case. It also leaves out AEHR, INTT and WSR, whose names contain "test". That is kept on
       -- purpose, so that the results stay the same. Letting them in would be a change of the rule.
       AND symbol IN (SELECT Symbol FROM dgai.company_overview
                      WHERE AssetType = 'Common Stock' AND Name NOT ILIKE '%TEST%')

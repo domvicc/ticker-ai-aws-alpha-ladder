@@ -1,11 +1,7 @@
-"""Where the data comes from: the Parquet files in S3, read with DuckDB.
-
-Synapse is still here to compare the two, and only for that. To retire it, delete the Synapse class, sql/synapse and pyodbc.
-"""
+"""Where the data comes from: the Parquet files in S3, read with DuckDB."""
 
 import json
 import re
-from contextlib import closing
 
 import polars as pl
 
@@ -16,16 +12,6 @@ DATASETS = ("finra_short_interest", "company_overview", "earnings_history", "tim
 SQL = ROOT / "sql"
 THREADS = 64   # each one waits for S3 most of the time, and there is one small file per stock
 TEXT = {"symbol", "signal_date", "session_date", "short_settlement_date"}
-SYNAPSE_PARAMETERS = {
-    "SERVER": "synapse-server",
-    "DATABASE": "synapse-database-dvic-ticker",
-    "UID": "synapse-username",
-    "PWD": "synapse-password",
-}
-
-
-def connect(name, profile, region):
-    return {"s3": S3, "synapse": Synapse}[name](profile, region)
 
 
 def loaded_session(records):
@@ -87,37 +73,3 @@ class S3:
         sql = re.sub(r"dgai\.(\w+)", lambda match: self._files(match[1], symbols), (folder / name).read_text(encoding="utf-8"))
         frame = pl.DataFrame(self.database.cursor().sql(sql, params=parameters))   # a cursor per call, for threads
         return frame.cast({column: pl.String if column in TEXT else pl.Float64 for column in frame.columns})
-
-
-class Synapse:
-    """Runs the files in sql/synapse. It needs the ODBC driver, so it works on a computer only."""
-
-    session = None
-
-    def __init__(self, profile, region):
-        self.profile, self.region = profile, region
-
-    def _connection_string(self):
-        import boto3
-
-        client = boto3.Session(profile_name=self.profile).client("ssm", region_name=self.region)
-        response = client.get_parameters(Names=list(SYNAPSE_PARAMETERS.values()), WithDecryption=True)
-        values = {item["Name"]: item["Value"] for item in response["Parameters"]}
-        missing = [name for name in SYNAPSE_PARAMETERS.values() if not values.get(name, "").strip()]
-        if missing:
-            raise SystemExit(f"Missing Parameter Store settings: {', '.join(missing)}.")
-        parts = ["DRIVER={ODBC Driver 18 for SQL Server}"]
-        for key, name in SYNAPSE_PARAMETERS.items():
-            parts.append(f"{key}={{{values[name].replace('}', '}}')}}}")
-        return ";".join([*parts, "Encrypt=yes", "TrustServerCertificate=no"]) + ";"
-
-    def query(self, name, parameters, symbols=None):
-        import pyodbc
-
-        sql = (SQL / "synapse" / name).read_text(encoding="utf-8")
-        with closing(pyodbc.connect(self._connection_string(), timeout=15)) as connection:
-            cursor = connection.cursor()
-            cursor.execute(sql, parameters)
-            names = [column[0] for column in cursor.description]
-            rows = [tuple(v if n in TEXT or v is None else float(v) for n, v in zip(names, row)) for row in cursor]
-        return pl.DataFrame(rows, schema={n: pl.String if n in TEXT else pl.Float64 for n in names}, orient="row")

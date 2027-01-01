@@ -123,7 +123,7 @@ def test_a_strength_problem_never_hides_a_buy(monkeypatch, capsys, problem):
     signals = pl.DataFrame([SIGNAL | {"symbol": "AAA", "signal_date": today} | dict.fromkeys(
         ("session", "session_date", "session_return", "session_open", "session_close"))])
     saved = []
-    monkeypatch.setattr(sources, "connect", lambda *_: argparse.Namespace(session=None))
+    monkeypatch.setattr(sources, "S3", lambda *_: argparse.Namespace(session=None))
     monkeypatch.setattr(extract, "query_signals", lambda *_: signals)
     monkeypatch.setattr(extract, "query_benchmark", lambda *_: INDEX.with_columns(pl.lit(today).alias("session_date")))
     monkeypatch.setattr(forward, "load", lambda: (today, []))
@@ -133,6 +133,6 @@ def test_a_strength_problem_never_hides_a_buy(monkeypatch, capsys, problem):
     monkeypatch.setattr(cli, "open_account", lambda args: (None, [], {}, set()))
     monkeypatch.setattr(cli, "send_orders", lambda *_: None)
     monkeypatch.setattr(cli.orders, "save", lambda *_: None)
-    cli.run_daily(argparse.Namespace(source="s3", profile="", region="", preview=False), load_config())
+    cli.run_daily(argparse.Namespace(profile="", region="", preview=False), load_config())
     output = capsys.readouterr().out
     assert "BUY  25 AAA" in output and "WARNING: strength" in output and saved[0]["lookalike"] == ""

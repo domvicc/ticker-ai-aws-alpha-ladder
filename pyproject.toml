@@ -11,7 +11,6 @@ dependencies = [
     "duckdb>=2.0,<3",
     "numpy>=1.23",
     "polars>=1.30,<2",
-    "pyodbc>=5.2,<6",   # only for --source synapse
     "tzdata",
 ]
 

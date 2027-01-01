@@ -49,7 +49,7 @@ def run_daily(args, config):
     paper, ledger, positions, closed = open_account(args)
     if not args.preview:
         orders.save(ledger)
-    source = sources.connect(args.source, args.profile, args.region)
+    source = sources.S3(args.profile, args.region)
     started, rows = forward.load()
     today = date.today()
     start = min([today - timedelta(days=100)]
@@ -113,10 +113,8 @@ def main():
     parser = argparse.ArgumentParser(prog="alpha_ladder", description=__doc__)
     parser.add_argument("--profile", default="dgai-ticker-ai", help="AWS profile (default: %(default)s)")
     parser.add_argument("--region", default="us-east-2", help="AWS region (default: %(default)s)")
-    parser.add_argument("--source", choices=("s3", "synapse"), default="s3",
-                        help="Where the data comes from. Synapse is only for comparing the two (default: %(default)s)")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("extract", help="Query the source and replace the Parquet files in data/")
+    commands.add_parser("extract", help="Query S3 and replace the Parquet files in data/")
     commands.add_parser("backtest", help="Report the frozen rule by period and cost scenario")
     scan = commands.add_parser("scan", help="Show what the rule would buy, hold and sell next")
     scan.add_argument("--equity", type=float, required=True)
@@ -131,7 +129,7 @@ def main():
 
     with pl.Config(tbl_rows=-1, tbl_cols=-1, tbl_width_chars=160, float_precision=3):
         if args.command == "extract":
-            source = sources.connect(args.source, args.profile, args.region)
+            source = sources.S3(args.profile, args.region)
             print(extract.refresh(config, source))
             rated = refresh_strength(pl.read_parquet(extract.SIGNALS), pl.read_parquet(extract.BENCHMARK), config, source)
             print(f"Rated the strength of {rated['lookalike'].count():,} past signals in {strength.LIBRARY}.")
@@ -147,7 +145,7 @@ def main():
             config["sizing"]["fraction_per_position"] = args.fraction
             today = date.today()
             recent = extract.query_signals(today - timedelta(days=100), today + timedelta(days=1),
-                                           sources.connect(args.source, args.profile, args.region))
+                                           sources.S3(args.profile, args.region))
             latest = pl.concat([recent["signal_date"], recent["session_date"].drop_nulls()]).max()
             print(f"Latest session seen: {latest}. This plan is stale unless that is the last completed session.")
             print(plan(recent, args.equity, config))

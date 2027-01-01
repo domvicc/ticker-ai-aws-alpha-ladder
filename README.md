@@ -172,10 +172,10 @@ The data is in the S3 bucket `ticker-ai-alpha-raw`, one Parquet file per stock, 
 - **Unfinished loads are refused.** Every command that reads S3 stops if the last full load of a dataset is missing or not
   usable. `daily` also stops while new prices are still loading, because it would miss signals.
 - **Companies with "test" in their name are left out,** in any case. That filter is meant for test tickers, but it also drops
-  Aehr Test Systems (AEHR), inTest (INTT) and Whitestone REIT (WSR). Synapse did the same, and it is kept so that results stay equal.
-- **To compare with Synapse,** put `--source synapse` before the command, for example
-  `.\run.cmd --source synapse daily --preview`. It needs ODBC Driver 18 for SQL Server and uses the queries in `sql/synapse/`.
-  Both go once Synapse is retired.
+  Aehr Test Systems (AEHR), inTest (INTT) and Whitestone REIT (WSR). It is kept because
+  the rule was tested that way.
+- **Synapse is no longer used.** On 2027-01-01 both sources gave the same 356 signals of the rule since 2018 and the same
+  2018–2025 backtest. Commit history has the old queries.
 
 ### Paper trading
 
@@ -213,8 +213,7 @@ are simulated, so they test the connection rather than the strategy.
 
 | File | Purpose |
 |---|---|
-| `alpha_ladder/sources.py` | Connects to S3 or Synapse, and runs the SQL files |
-| `sql/synapse/` | The same queries for Synapse, for comparison |
+| `alpha_ladder/sources.py` | Connects to S3, and runs the SQL files |
 | `sql/signals.sql` | Finds earnings shocks and the 60 sessions after each |
 | `sql/benchmark.sql` | Daily SPY returns |
 | `sql/history.sql` | Daily bars before each event, for the strength readings |
