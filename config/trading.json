@@ -1,0 +1,6 @@
+{
+  "buying": true,
+  "starting_money": 10000,
+  "fraction_per_position": 0.05,
+  "strength_tilt": 0.5
+}

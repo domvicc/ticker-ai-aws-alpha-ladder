@@ -7,7 +7,7 @@ import re
 import polars as pl
 import pytest
 
-from alpha_ladder import broker
+from alpha_ladder import broker, orders
 from alpha_ladder.backtest import daily_returns, performance, report, trade_returns
 from alpha_ladder.ladder import next_rung
 from alpha_ladder.strategy import ROOT, load_config, plan, position_weight, qualified
@@ -150,4 +150,7 @@ def test_2026_result_would_not_be_promoted():
 
 def test_strategy_is_long_only():
     assert CONFIG["direction"] == "long"
-    assert not [name for name, _ in inspect.getmembers(broker.Broker) if "short" in name.lower()]
+    source = inspect.getsource(broker) + inspect.getsource(orders)
+    assert '"live"' not in source and 'alpaca("paper")' in source
+    assert source.count(".market(") == 1   # every order goes through _send, and every sale through the check in _sell
+    assert inspect.getsource(orders.Desk._sell).count('"sell"') == source.count('_send(key, "sell"') == 1

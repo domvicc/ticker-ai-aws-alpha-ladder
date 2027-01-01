@@ -1,4 +1,4 @@
-"""Forward log: each new signal, tracked against the benchmark from its buy to its sale. It places no orders."""
+"""Forward log: each new signal, tracked against the benchmark from its buy to its sale. It places no orders itself: orders.py does."""
 
 import csv
 from datetime import date, datetime, time, timedelta
@@ -27,21 +27,26 @@ def load(folder=FOLDER):
     return started.read_text(encoding="utf-8").strip(), rows
 
 
-def save(started, rows, folder=FOLDER):
-    folder.mkdir(exist_ok=True)
-    draft = folder / "trades.tmp"
+def write_csv(path, fields, rows):
+    """Replace a file in one step, so that a crash cannot leave half of it."""
+    path.parent.mkdir(exist_ok=True)
+    draft = path.with_suffix(".tmp")
     with draft.open("w", newline="", encoding="utf-8") as target:
-        writer = csv.DictWriter(target, FIELDS)
+        writer = csv.DictWriter(target, fields)
         writer.writeheader()
         writer.writerows(rows)
-    draft.replace(folder / "trades.csv")
+    draft.replace(path)
+
+
+def save(started, rows, folder=FOLDER):
+    write_csv(folder / "trades.csv", FIELDS, rows)
     (folder / "started.txt").write_text(started, encoding="utf-8")
 
 
-def in_time(signal_date, now):
-    """Whether an opening order for the next weekday could still be sent. A holiday counts as a weekday."""
+def in_time(signal_date, now, closed=()):
+    """Whether an order for the first open after the signal could still be sent. `closed` holds the market holidays."""
     day = date.fromisoformat(signal_date) + timedelta(days=1)
-    while day.weekday() >= 5:
+    while day.weekday() >= 5 or day.isoformat() in closed:
         day += timedelta(days=1)
     return now < datetime.combine(day, ORDER_CUTOFF, ZoneInfo("America/New_York"))
 
@@ -70,8 +75,13 @@ def _track(row, sessions, index, config):
                difference=round(stock - spy, 6))
 
 
-def update(started, rows, signals, benchmark, equity, fraction, config, now):
-    """Add new signals and refresh unfinished trades. Closed and missed trades never change."""
+def update(started, rows, signals, benchmark, equity, fraction, config, now, strengths=None, tilt=0.0,
+           closed=()):
+    """Add new signals and refresh unfinished trades. Closed and missed trades never change.
+
+    `strengths` maps (symbol, signal date) to a strength from 0 to 1. A tilt of 0.5 moves the size from half of `fraction`
+    at 0 to one and a half times `fraction` at 1. A signal without a strength gets `fraction`.
+    """
     index = {row["session_date"]: row for row in benchmark.iter_rows(named=True)}
     history = {}
     for row in qualified(signals, config).sort("session").iter_rows(named=True):
@@ -79,16 +89,19 @@ def update(started, rows, signals, benchmark, equity, fraction, config, now):
     rows = [dict(row) for row in rows]
     known = {(row["symbol"], row["signal_date"]) for row in rows}
     fresh = sorted((key for key in history if key not in known and key[1] >= started), key=lambda k: (k[1], k[0]))
-    caught = [key for key in fresh if in_time(key[1], now)]
+    caught = [key for key in fresh if in_time(key[1], now, closed)]
     # A trade that sells in the next session, even at the open, still uses its money at that open.
     used = sum(float(row["weight"]) for row in rows if row["status"] in ("pending", "open"))
-    weight = min(fraction, max(1 - used, 0) / len(caught)) if caught else 0.0   # never uses margin
+    strengths = {key: value for key, value in (strengths or {}).items() if value is not None}
+    wanted = {key: fraction * (1 + tilt * (2 * strengths.get(key, 0.5) - 1)) for key in caught}
+    shrink = min(1, max(1 - used, 0) / sum(wanted.values())) if caught else 0.0   # never uses margin
     for key in fresh:
         price = history[key][0]["signal_close"]
         ok = key in caught
+        weight = wanted[key] * shrink if ok else 0
         rows.append(dict.fromkeys(FIELDS, "") | {
             "symbol": key[0], "signal_date": key[1], "status": "pending" if ok else "missed",
-            "shares": int(equity * weight / price) if ok else 0, "weight": round(weight, 6) if ok else 0})
+            "shares": int(equity * weight / price), "weight": round(weight, 6)})
     for row in rows:
         if row["status"] in ("pending", "open"):
             found = history.get((row["symbol"], row["signal_date"]), [])
@@ -114,17 +127,25 @@ def _strength_note(row):
     return f", strength {float(row['strength']):.2f} of 1" if row.get("strength") not in (None, "") else ""
 
 
+def sale_due(row, config):
+    """When an open trade must be sold: at the next "open" or "close", or None to keep holding it."""
+    if row["status"] != "open":
+        return None
+    if fails_check(int(row["sessions"]), float(row["stock_return"]), config):
+        return "open"
+    return "close" if int(row["sessions"]) == config["exit"]["hold_sessions"] - 1 else None
+
+
 def actions(rows, config):
     """What to do in the next session, as text lines."""
     lines = [f"BUY  {r['shares']} {r['symbol']} at the next open (signal {r['signal_date']}{_strength_note(r)})"
              + (" - account too small for one share" if int(r["shares"]) == 0 else "")
              for r in rows if r["status"] == "pending"]
-    last = config["exit"]["hold_sessions"] - 1
     for r in rows:
-        if r["status"] == "open" and fails_check(int(r["sessions"]), float(r["stock_return"]), config):
-            lines.append(f"SELL {r['shares']} {r['symbol']} at the next open (down after {r['sessions']} sessions)")
-        elif r["status"] == "open" and int(r["sessions"]) == last:
-            lines.append(f"SELL {r['shares']} {r['symbol']} at the next close (session {last + 1})")
+        at = sale_due(r, config)
+        if at:
+            reason = f"down after {r['sessions']} sessions" if at == "open" else f"session {config['exit']['hold_sessions']}"
+            lines.append(f"SELL {r['shares']} {r['symbol']} at the next {at} ({reason})")
     return lines or ["Nothing to buy or sell in the next session."]
 
 

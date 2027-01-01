@@ -75,6 +75,12 @@ def test_friday_signal_can_be_bought_on_monday():
     assert forward.in_time("2027-01-08", now)
 
 
+def test_a_holiday_is_not_a_missed_open():
+    monday = datetime(2027, 1, 4, 8, tzinfo=ZoneInfo("America/New_York"))
+    assert forward.in_time("2026-12-31", monday, {"2027-01-01"}) and not forward.in_time("2026-12-31", monday)
+    assert not forward.in_time("2026-12-31", monday.replace(hour=10), {"2027-01-01"})
+
+
 def test_total_stays_within_equity():
     rows = run([], [row for i in range(30) for row in signals(f"S{i:02}")])
     assert sum(r["weight"] for r in rows) == pytest.approx(1, abs=1e-4)
@@ -93,3 +99,12 @@ def test_save_and_load_keep_progress(tmp_path):
 def test_stalled_prices_are_flagged():
     rows = run(run([], signals()), signals(sessions=1))
     assert forward.warnings(rows, "2027-01-20") and not forward.warnings(rows, "2027-01-06")
+
+
+def test_strength_moves_the_size_and_a_missing_one_leaves_it():
+    found = [row for name in ("LOW", "MID", "TOP", "NEW") for row in signals(name)]
+    strengths = {(name, "2027-01-04"): value for name, value in (("LOW", 0.0), ("MID", 0.5), ("TOP", 1.0), ("NEW", None))}
+    rows = forward.update("2027-01-04", [], pl.DataFrame(found, infer_schema_length=None), INDEX, 10_000, 0.05, CONFIG, EVENING,
+                          strengths, 0.5)
+    assert {r["symbol"]: (r["weight"], r["shares"]) for r in rows} == {
+        "LOW": (0.025, 12), "MID": (0.05, 25), "TOP": (0.075, 37), "NEW": (0.05, 25)}

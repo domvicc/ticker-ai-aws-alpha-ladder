@@ -91,8 +91,8 @@ Portfolio with no borrowing, after 0.25% per side:
 
 ## Strength of a signal
 
-Each signal of the rule gets three readings, for a future buy program to use. **The rule ignores them.** They use nothing
-from the event day onward.
+Each signal of the rule gets three readings. They use nothing from the event day onward. They never decide what to buy or when
+to sell, but `daily` uses `strength` to set the size of a purchase.
 
 | Reading | Meaning |
 |---|---|
@@ -115,17 +115,32 @@ Results for 2020 to 29 December 2026, with each signal rated as it would have be
 - **Do not use it to skip trades.** Skipping weak signals changed the annual return from 41% to 32% in 2022–2025 and from 53%
   to 60% in 2026. That is about what skipping at random does.
 - **It is not proven.** These years were already seen, many scores were tried, and the median trade loses in every group.
-- Using it to size positions has not been tested.
+- **Use it for size instead.** Sizing from 2.5% to 7.5% returned more than 5% each, and more than 88% of random shuffles of the
+  same scores in 2022–2025 and 89% in 2026.
+
+Results from 2020 to 29 December 2026 when trading as `daily` does, without resizing open positions, after costs:
+
+| Size and spare money | Annual return | Max drawdown | 2022 |
+|---|---:|---:|---:|
+| 5% each, cash | +19% | −19% | 0% |
+| 2.5% to 7.5% by strength, cash | +22% | −21% | 0% |
+| 5% each, SPY | +28% | −33% | −14% |
+| **2.5% to 7.5% by strength, SPY (used by `daily`)** | **+31%** | **−33%** | **−14%** |
+| Only SPY | +14% | −34% | −18% |
+
+These years were already seen too, so the figures are flattered. At these sizes about two thirds of the money is in SPY.
 
 `alpha_ladder.strength.rate(library, strategy, settings)` returns the readings of every signal.
 
 ```powershell
-.\.venv\Scripts\python.exe -B -m research.strength_test   # reproduce these figures
+.\.venv\Scripts\python.exe -B -m research.strength_test   # reproduce the figures by strength
+.\.venv\Scripts\python.exe -B -m research.sizing_test     # reproduce the figures by size and spare money
 ```
 
 ## Size ladder
 
-`config/ladder.json` sets the size per position from forward results: paper, 5%, 10%, then 20%. The gates are proposals.
+`config/ladder.json` proposes the size per position for real money, from forward results: 5%, 10%, then 20%. Paper trades use
+`config/trading.json` instead.
 
 - **Up one rung:** 40 closed trades that beat SPY by an average of ≥ 2%, with t ≥ 1.5.
 - **Down one rung:** a 25% drawdown.
@@ -137,18 +152,42 @@ Requires Python 3.10 or later, ODBC Driver 18 for SQL Server and the `dgai-ticke
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m pip install -e C:\appdev\ticker-ai-calcs   # indicators for the strength readings
+.\.venv\Scripts\python.exe -m pip install -e C:\appdev\ticker-ai-calcs       # indicators for the strength readings
+.\.venv\Scripts\python.exe -m pip install -e C:\appdev\ticker-ai-aws-alpaca  # Alpaca access
 .\.venv\Scripts\python.exe -B -m pytest      # no connection needed
 aws login --profile dgai-ticker-ai
 .\run.cmd extract                            # Synapse to data/, and the library of past signals
 .\run.cmd backtest                           # all periods and cost scenarios
 .\run.cmd scan --equity 10000                # the rule's whole current portfolio, at 5% per stock
-.\run.cmd daily --equity 10000               # next buys and sells, and update the forward log
+.\run.cmd account                            # check the Alpaca paper connection. Sends nothing
+.\run.cmd daily --preview                    # show the next orders. Sends and saves nothing
+.\run.cmd daily                              # update the forward log and send the orders to the paper account
 ```
+
+### Paper trading
+
+Run `daily` once per trading day, after that day's prices have loaded, between 7:00 PM ET and 9:28 AM ET the next morning. It
+sends the orders right away, for the next open or close. At other times it updates the log and asks you to run it again.
+
+- **Paper only.** There is no live option.
+- **Its own money.** The account is shared, so this project counts only its own $10,000 and its own shares, from
+  `forward_log/orders.csv`. It never sells shares that another project bought, and never borrows.
+- **Size.** 5% of this project's money, moved by `strength` to between 2.5% and 7.5%. A signal without a strength gets 5%.
+  Orders at the open must be whole shares, so a stock that costs more than its amount is skipped.
+- **Spare money is in SPY.** It is sold as needed to pay for a new signal at the same open. SPY is not bought while prices are
+  out of date.
+- **Running it twice is safe.** Every order is saved before it is sent, and none is sent twice.
+- **A missed buy is skipped. A missed sale is not:** it goes out for the next open, the next time `daily` runs.
+- **No stop-loss.** If `daily` stops running, nothing is sold.
+- **To stop buying,** set `buying` to `false` in `config/trading.json`. Scheduled sales continue.
+- `CHECK` lines need a look in Alpaca, for example after a stock split.
+
+`orders.csv` holds each order and its fill. Keep it: it is the only record of which shares belong to this project. Paper fills
+are simulated, so they test the connection rather than the strategy.
 
 ### Forward log
 
-Run `daily` once each trading evening, after prices have updated and before 9:28 AM ET. It places no orders.
+`trades.csv` follows the rule itself, whether or not Alpaca filled the orders.
 
 - `forward_log/trades.csv` holds one row per new signal, from the first run onward. It is the only copy, so keep it.
 - Each row compares the stock with SPY from the same open to the same close. Closed rows never change.
@@ -157,7 +196,7 @@ Run `daily` once each trading evening, after prices have updated and before 9:28
 - `volatility`, `lookalike` and `strength` are filled in once and never change. If they cannot be worked out, `daily` prints a
   warning, still shows its buys and sells, and tries again on the next run.
 - After a gap of two weeks or more without `daily`, run `extract` to complete the library of past signals.
-- Positions are 5% by default. New ones shrink when needed so that the total stays within 100%.
+- New positions shrink when needed so that the total stays within 100%.
 
 | File | Purpose |
 |---|---|
@@ -170,7 +209,9 @@ Run `daily` once each trading evening, after prices have updated and before 9:28
 | `alpha_ladder/strength.py` | Strength of a signal, from data before the event |
 | `alpha_ladder/ladder.py` | Size changes from forward results |
 | `alpha_ladder/forward.py` | Forward log against SPY |
-| `alpha_ladder/broker.py` | Execution interface, **not implemented**. It has no way to open a short |
+| `alpha_ladder/broker.py` | Alpaca paper connection, and when Alpaca accepts orders |
+| `alpha_ladder/orders.py` | Sends the orders and keeps this project's record. It has no way to open a short |
+| `config/trading.json` | Paper trading: buying on or off, starting money and size |
 | `research/holdout_2026_trades.csv` | Every 2026 trade |
 
 ## Tuning page
@@ -194,13 +235,16 @@ take profit, trailing stop, position sizing, costs and dates. Open it in a brows
 
 ## Alpaca notes
 
-From [Alpaca's order documentation](https://docs.alpaca.markets/us/docs/orders-at-alpaca), read on 2026-12-26:
+From [Alpaca's order documentation](https://docs.alpaca.markets/us/docs/orders-at-alpaca), read on 2026-12-30:
 
-- Market-on-open orders must arrive before 9:28 AM ET, and market-on-close orders before 3:50 PM ET.
+- Orders for the open are refused from 9:28 AM to 7:00 PM ET, and orders for the close from 3:50 PM to 7:00 PM ET. After 7:00 PM
+  they wait for the next session.
 - Neither accepts fractional shares, so small accounts must round to whole shares.
-- The page marks both order types "contact the sales team". Confirm they are enabled on the account.
+- The page marks both order types "contact the sales team". The paper account accepted an order for the open on 2026-12-30.
+  An order for the close has not been tried yet. Check both again on a live account.
 
-## Still to build
+## Still to do
 
-1. Real Alpaca fill prices in the forward log.
-2. An Alpaca paper adapter for `broker.py`.
+1. Try an order for the close on the paper account.
+2. Compare Alpaca's fills with the official prices in the forward log.
+3. Before live trading: a loss limit, a schedule for `daily`, and a separate plan.

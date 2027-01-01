@@ -129,6 +129,9 @@ def test_a_strength_problem_never_hides_a_buy(monkeypatch, capsys, problem):
     monkeypatch.setattr(forward, "save", lambda started, rows: saved.extend(rows))
     monkeypatch.setattr(forward, "in_time", lambda *_: True)
     monkeypatch.setattr(cli, "refresh_strength", fail)
-    cli.run_daily(argparse.Namespace(profile="", region="", equity=10_000, fraction=0.05), load_config())
+    monkeypatch.setattr(cli, "open_account", lambda args: (None, [], {}, set()))
+    monkeypatch.setattr(cli, "send_orders", lambda *_: None)
+    monkeypatch.setattr(cli.orders, "save", lambda *_: None)
+    cli.run_daily(argparse.Namespace(profile="", region="", preview=False), load_config())
     output = capsys.readouterr().out
     assert "BUY  25 AAA" in output and "WARNING: strength" in output and saved[0]["lookalike"] == ""
